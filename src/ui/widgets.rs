@@ -412,6 +412,9 @@ pub fn toggle_icon_button(
     r
 }
 
+/// The height of a [`segmented`] control, which fields beside one take too so their edges line up.
+pub const SEGMENTED_HEIGHT: f32 = 28.0;
+
 /// Pill-shaped group of mutually exclusive options.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
     let options: Vec<(T, &str, Option<&str>)> =
@@ -442,7 +445,7 @@ pub fn segmented_tips<T: PartialEq + Copy>(
                         label,
                         label,
                         FontId::proportional(theme::size::DENSE),
-                        Vec2::new(0.0, 24.0),
+                        Vec2::new(0.0, SEGMENTED_HEIGHT - 2.0 * f32::from(theme::space::XXS)),
                         Look::Segment(sel),
                         true,
                     );
@@ -762,6 +765,17 @@ pub fn chip_button(
 
 /// Single-line text field with a search icon in front and a clear button once it has text.
 pub fn search_edit(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    search_edit_at(ui, text, hint, width, None)
+}
+
+/// [`search_edit`] at least `height` tall, as beside a [`segmented`] control.
+pub fn search_edit_at(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    height: Option<f32>,
+) -> Response {
     let p = pal(ui);
     let margin = Margin {
         left: 28,
@@ -773,7 +787,9 @@ pub fn search_edit(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Re
         egui::TextEdit::singleline(text)
             .hint_text(hint)
             .desired_width(width)
-            .margin(margin),
+            .margin(margin)
+            .min_size(Vec2::new(0.0, height.unwrap_or(0.0)))
+            .align(egui::Align2::LEFT_CENTER),
     );
     // The response covers the whole field, margin included: the icon goes in the left margin and
     // the clear button in the right one.

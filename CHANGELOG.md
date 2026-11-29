@@ -8,13 +8,16 @@ release on GitHub uses its section of this file as the release notes.
 ### Added
 
 - A theme editor (*View → Theme → Edit theme colors...*, *Options → General*, or the command
-  palette) changes the interface and compare-view colors of the light and dark themes, each shown in
-  the whole application as it changes, and saves them with the settings. It exports the light and
-  dark colors together to one JSON theme file and imports one that has either or both, checking the
-  whole file first and naming the key or color at fault when it refuses one. Theme files can set
-  syntax colors by Zed's names (`comment`, `keyword`, `string`, `string.escape`, `type`, ...), which
-  color highlighted code and the JSON, YAML and XML tree view, and `docs/theme.schema.json` lets
-  editors complete and check theme files.
+  palette) changes the interface and compare-view colors of the light and dark themes in a dialog
+  of its own. Each change shows in the whole application at once; *OK* saves the colors with the
+  settings and *Cancel* puts back those in use before. Opened from Options, *Keep theme edits* takes
+  the colors back to the options' draft. The editor closes only with its buttons, so a click beside
+  it or Escape doesn't lose the edits, and quitting while it is open keeps its colors. It exports
+  the light and dark colors together to one JSON theme file and imports one that has either or both,
+  checking the whole file first and naming the key or color at fault when it refuses one. Theme
+  files can set syntax colors by Zed's names (`comment`, `keyword`, `string`, `string.escape`,
+  `type`, ...), which color highlighted code and the JSON, YAML and XML tree view, and
+  `docs/theme.schema.json` lets editors complete and check theme files.
 - Thanks to [midvok](https://github.com/midvok) for recommending theme support in
   [issue #1](https://github.com/kuopinghsu/OxideMerge/issues/1).
 - *Themes* in the theme editor loads one of eight popular themes built into OxideMerge,
@@ -47,6 +50,8 @@ release on GitHub uses its section of this file as the release notes.
 
 ### Changed
 
+- The Options dialog no longer closes on a click beside it, which dropped every change made in it;
+  it closes with Escape or its own buttons.
 - CI checks `main` once a day, at 17:00 Taipei time (09:00 UTC), instead of on every push and
   pull request. The daily run runs only the checks that the changes since the last daily run
   that passed can affect: the Linux checks for code, the two document tests for the README and

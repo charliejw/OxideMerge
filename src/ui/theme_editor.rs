@@ -122,7 +122,10 @@ impl ThemeEditor {
                 .add(
                     egui::TextEdit::singleline(&mut theme.name)
                         .hint_text(tr("theme.name_hint"))
-                        .desired_width(220.0),
+                        .desired_width(220.0)
+                        // As tall as the Light and Dark choice on its row.
+                        .min_size(Vec2::new(0.0, widgets::SEGMENTED_HEIGHT))
+                        .align(egui::Align2::LEFT_CENTER),
                 )
                 .changed();
             if changed {
@@ -171,7 +174,8 @@ impl ThemeEditor {
         let preview = egui::CollapsingHeader::new(tr("theme.preview"))
             .id_salt("theme_preview")
             .open(Some(preview_open))
-            .show(ui, |ui| preview(ui, &theme::colors(dark), dark));
+            // Not indented, so the sample lines up with the controls above and below it.
+            .show_unindented(ui, |ui| preview(ui, &theme::colors(dark), dark));
         if preview.header_response.clicked() {
             self.preview_open = Some(!preview_open);
             ui.ctx().request_repaint();
@@ -190,7 +194,13 @@ impl ThemeEditor {
             // A code typed in the section left is let go of by the color list, which says when it
             // can't be read.
             widgets::segmented(ui, &mut self.section, &options);
-            widgets::search_edit(ui, &mut self.search, tr("theme.search"), 180.0);
+            widgets::search_edit_at(
+                ui,
+                &mut self.search,
+                tr("theme.search"),
+                180.0,
+                Some(widgets::SEGMENTED_HEIGHT),
+            );
         });
         self.color_list(ui, cfg);
     }
@@ -264,7 +274,7 @@ impl ThemeEditor {
                 self.import(cfg);
             }
             if theme_import::kde_available()
-                && widgets::ghost_icon_button(ui, Icon::Palette, tr("theme.load_kde"))
+                && widgets::ghost_icon_button(ui, Icon::Colors, tr("theme.load_kde"))
                     .on_hover_text(tr("theme.load_kde_tip"))
                     .clicked()
             {
@@ -327,8 +337,21 @@ impl ThemeEditor {
             return;
         }
         let mono = FontId::monospace(theme::size::DENSE);
-        // In a crowded layout, keep at least two rows reachable via the dialog scrollbar.
-        let room = ui.available_height().max(60.0);
+        let room = ui.available_height();
+        let rows = |me: &mut Self, ui: &mut egui::Ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let keys = section.keys().iter().zip(shown);
+            let keys = keys.filter(|(k, _)| listed(k));
+            for (n, (&key, color)) in keys.enumerate() {
+                me.color_row(ui, cfg, key, color, n % 2 == 1, &mono);
+            }
+        };
+        if room < LIST_MIN {
+            // In a window too short for a list of its own, the colors scroll with the dialog,
+            // rather than in a list with a second scroll bar beside the dialog's.
+            rows(self, ui);
+            return;
+        }
         let scroll_salt = ("theme_colors", section.name());
         if self.shown_sections.insert(section) {
             let id = ui.make_persistent_id(egui::IdSalt::new(scroll_salt));
@@ -338,14 +361,7 @@ impl ThemeEditor {
             .id_salt(scroll_salt)
             .max_height(room)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                let keys = section.keys().iter().zip(shown);
-                let keys = keys.filter(|(k, _)| listed(k));
-                for (n, (&key, color)) in keys.enumerate() {
-                    self.color_row(ui, cfg, key, color, n % 2 == 1, &mono);
-                }
-            });
+            .show(ui, |ui| rows(self, ui));
     }
 
     /// A color of the section across the editor: its swatch and picker, its key, marked when it
@@ -369,7 +385,7 @@ impl ThemeEditor {
         egui::Frame::new()
             .fill(fill)
             .corner_radius(theme::radius::XS)
-            .inner_margin(egui::Margin::symmetric(6, 2))
+            .inner_margin(egui::Margin::symmetric(theme::space::SM, theme::space::XXS))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -383,7 +399,7 @@ impl ThemeEditor {
                     let mut c = dragged
                         .or_else(|| theme.rgba(section, key))
                         .unwrap_or_else(|| theme_file::rgba(color));
-                    let edit = ui.color_edit_button_srgba_unmultiplied(&mut c);
+                    let edit = color_button(ui, &mut c);
                     if edit.changed() {
                         if section == Section::Syntax && ui.input(|i| i.pointer.any_down()) {
                             self.dragged_syntax = Some((dark, key.to_string(), c));
@@ -423,7 +439,8 @@ impl ThemeEditor {
                         if !valid {
                             edit = edit.text_color(p.danger);
                         }
-                        let r = ui.add_sized([92.0, 22.0], edit);
+                        // As tall as the color button, so both sit on the row's middle.
+                        let r = ui.add_sized([92.0, ui.spacing().interact_size.y], edit);
                         if r.has_focus() {
                             if r.changed() {
                                 if let Some(c) = theme_file::parse_color(text.trim()) {
@@ -748,6 +765,87 @@ fn section_label(name: &str, set: usize) -> String {
     }
 }
 
+/// The color picker's sliders are this wide, as egui's own picker has them.
+const PICKER_WIDTH: f32 = 275.0;
+
+/// A color's button, with its picker beside it: going up from a row in the lower half of the
+/// window, ending level with the row's bottom, and down from one in the upper half. So it has at
+/// least half the window, as much as it needs in a window of the usual size. egui's own button
+/// picks a side from the picker's size, which a popup only has once shown: on the first frame it
+/// opened down from a row low in the list, and was cut off at the bottom of the window.
+fn color_button(ui: &mut egui::Ui, c: &mut [u8; 4]) -> egui::Response {
+    use egui::ecolor::Hsva;
+    use egui::widgets::color_picker::{color_picker_hsva_2d, Alpha};
+    use egui::RectAlign;
+    let (rect, mut response) = ui.allocate_exact_size(ui.spacing().interact_size, Sense::click());
+    let popup_id = response.id.with("picker");
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let [r, g, b, a] = *c;
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ColorWell, true, "Color");
+        info.current_text_value = Some(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"));
+        info
+    });
+    if ui.is_rect_visible(rect) {
+        let visuals = if open {
+            &ui.visuals().widgets.open
+        } else {
+            ui.style().interact(&response)
+        };
+        let rect = rect.expand(visuals.expansion);
+        let radius = visuals.corner_radius;
+        let painter = ui.painter();
+        let color = Color32::from_rgba_unmultiplied(r, g, b, a);
+        if !color.is_opaque() {
+            // A color that is not opaque shows over a checkered ground, as in the picker.
+            painter.rect_filled(rect, radius, Color32::from_gray(204));
+            let half = Rect::from_min_max(rect.center_top(), rect.right_bottom());
+            let radius_right = egui::CornerRadius {
+                ne: radius.ne,
+                se: radius.se,
+                ..Default::default()
+            };
+            painter.rect_filled(half, radius_right, Color32::from_gray(153));
+        }
+        painter.rect_filled(rect, radius, color);
+        painter.rect_stroke(
+            rect,
+            radius,
+            (1.0, visuals.bg_fill),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The hue and saturation are kept while the color is gray or black, as egui's picker keeps
+    // them, so its sliders don't jump back.
+    let kept = ui.data(|d| d.get_temp::<Hsva>(popup_id));
+    let mut hsva = kept
+        .filter(|h| h.to_srgba_unmultiplied() == *c)
+        .unwrap_or_else(|| Hsva::from_srgba_unmultiplied(*c));
+    let low = rect.center().y > ui.ctx().content_rect().center().y;
+    egui::Popup::menu(&response)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(if low {
+            RectAlign::RIGHT_END
+        } else {
+            RectAlign::RIGHT_START
+        })
+        .align_alternatives(&[])
+        .show(|ui| {
+            ui.spacing_mut().slider_width = PICKER_WIDTH;
+            if color_picker_hsva_2d(ui, &mut hsva, Alpha::OnlyBlend) {
+                *c = hsva.to_srgba_unmultiplied();
+                response.mark_changed();
+            }
+        });
+    ui.data_mut(|d| d.insert_temp(popup_id, hsva));
+    response
+}
+
+/// A color list shorter than this would scroll in too little room: the colors scroll with the
+/// dialog instead.
+const LIST_MIN: f32 = 120.0;
+
 /// The ready-made themes the editor offers, each with a light and a dark appearance, from
 /// `assets/themes` (see its README for their sources and licenses).
 pub(crate) const PRESETS: [(&str, &str); 8] = [
@@ -923,14 +1021,31 @@ fn preview(ui: &mut egui::Ui, c: &Colors, dark: bool) {
     let char_w = ui.fonts_mut(|f| f.glyph_width(&font, 'm'));
     let lines: Vec<String> = rows.iter().map(|r| r.1.to_string()).collect();
     let spans = crate::ui::syntax::highlight(&lines, "rs", dark);
+    let last = rows.len() - 1;
     for (i, (num, text, bg, mark)) in rows.into_iter().enumerate() {
         let top = rect.top() + row * i as f32;
         let line = Rect::from_min_size(egui::pos2(rect.left(), top), Vec2::new(width, row));
         let gutter_rect = Rect::from_min_size(line.min, Vec2::new(gutter, row));
-        painter.rect_filled(gutter_rect, 0.0, c.gutter_bg);
+        // The first and last lines are rounded at the sample's corners, as its border is, so
+        // their fills don't show past it.
+        let round = |at: bool| if at { theme::radius::SM } else { 0 };
+        let (first, end) = (i == 0, i == last);
+        painter.rect_filled(
+            gutter_rect,
+            egui::CornerRadius {
+                nw: round(first),
+                sw: round(end),
+                ..Default::default()
+            },
+            c.gutter_bg,
+        );
         painter.rect_filled(
             Rect::from_min_max(egui::pos2(gutter_rect.right(), top), line.max),
-            0.0,
+            egui::CornerRadius {
+                ne: round(first),
+                se: round(end),
+                ..Default::default()
+            },
             bg,
         );
         if bg != c.text_bg {

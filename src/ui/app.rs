@@ -12472,7 +12472,7 @@ impl OxideMergeApp {
                 }
                 return;
             }
-            if widgets::dialog_title(ui, tr("menu.options")) {
+            if widgets::dialog_title(ui, tr("menu.options").trim_end_matches(['.', '…'])) {
                 leave = true;
             }
             ui.horizontal_top(|ui| {
@@ -12563,7 +12563,7 @@ impl OxideMergeApp {
                                             });
                                         if widgets::ghost_icon_button(
                                             ui,
-                                            Icon::Palette,
+                                            Icon::Colors,
                                             tr("theme.edit"),
                                         )
                                         .on_hover_text(tr("theme.edit_tip"))

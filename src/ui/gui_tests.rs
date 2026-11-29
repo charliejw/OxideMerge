@@ -10465,3 +10465,56 @@ fn theme_editor_ok_waits_for_an_unreadable_code() {
     gui.click(tr("btn.ok"));
     assert!(gui.app.options_dlg.is_none(), "a second OK closes it");
 }
+
+/// A color's picker opens whole, inside the window, from a row high in the list and from the
+/// lowest one shown: going down from the one, up from the other. (The picker cut off at the
+/// bottom of the window, seen in the running program, did not happen here with egui's own
+/// button: this checks where the picker opens, not that.)
+#[test]
+fn theme_color_pickers_open_whole_inside_the_window() {
+    let mut gui = Gui::start("theme_color_pickers", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    let wells: Vec<Rect> = gui
+        .widgets
+        .iter()
+        .filter(|w| w.role == accesskit::Role::ColorWell)
+        .map(|w| w.rect)
+        .collect();
+    let top = *wells.first().expect("a color button");
+    let bottom = *wells
+        .iter()
+        .rfind(|r| r.bottom() < gui.screen.y - 80.0)
+        .unwrap();
+    let screen = Rect::from_min_size(Pos2::ZERO, gui.screen);
+    let mut heights = Vec::new();
+    for well in [top, bottom] {
+        let before = popups(&gui);
+        gui.click_at(well.center());
+        gui.frames(3);
+        let picker = *popups(&gui)
+            .iter()
+            .find(|r| !before.contains(r))
+            .expect("the picker opens");
+        assert!(screen.contains_rect(picker), "{picker:?} leaves the window");
+        heights.push(picker.height());
+        if well == bottom {
+            assert!(
+                picker.bottom() <= well.bottom() + 1.0,
+                "{picker:?} goes up from {well:?}"
+            );
+        } else {
+            assert!(
+                picker.top() >= well.top() - 1.0,
+                "{picker:?} goes down from {well:?}"
+            );
+        }
+        gui.key(Modifiers::NONE, Key::Escape);
+        gui.settle();
+    }
+    eprintln!("picker heights {heights:?}");
+    assert!(
+        heights[0] > 300.0 && (heights[0] - heights[1]).abs() < 1.0,
+        "{heights:?}"
+    );
+}

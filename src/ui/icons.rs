@@ -59,6 +59,8 @@ pub enum Icon {
     Fold,
     Wrap,
     Palette,
+    /// A painter's palette: colors and themes.
+    Colors,
     Export,
     Sidebar,
     Inline,
@@ -72,7 +74,7 @@ pub enum Icon {
 
 #[cfg(test)]
 impl Icon {
-    pub const ALL: [Icon; 57] = [
+    pub const ALL: [Icon; 58] = [
         Icon::First,
         Icon::Prev,
         Icon::Next,
@@ -124,6 +126,7 @@ impl Icon {
         Icon::Fold,
         Icon::Wrap,
         Icon::Palette,
+        Icon::Colors,
         Icon::Export,
         Icon::Sidebar,
         Icon::Inline,
@@ -514,9 +517,17 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.line(&[(2.5, 12.5), (5.0, 12.5)]);
         }
         Icon::Palette => {
-            pen.closed(&[(2.0, 3.0), (14.0, 3.0), (14.0, 13.0), (2.0, 13.0)]);
+            // Rounded as the other framed icons are.
+            g.rounded(3.0, 4.5, 18.0, 15.0, 2.0);
             pen.line(&[(4.5, 6.0), (7.0, 8.0), (4.5, 10.0)]);
             pen.line(&[(8.5, 10.5), (11.5, 10.5)]);
+        }
+        Icon::Colors => {
+            pen.circle(8.0, 8.0, 5.75);
+            for (x, y) in [(5.25, 6.75), (8.0, 5.0), (10.75, 6.75)] {
+                pen.dot(x, y, 1.0);
+            }
+            pen.circle(9.75, 10.5, 1.25);
         }
         Icon::Sidebar => {
             // The drawer opens on the right.
