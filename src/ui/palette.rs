@@ -178,7 +178,7 @@ fn entry_row<A>(
     let detail = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             e.detail.clone(),
-            FontId::proportional(crate::ui::theme::size::SMALL),
+            FontId::proportional(crate::ui::theme::size::small()),
             p.text_dim,
         )
     });
@@ -189,7 +189,7 @@ fn entry_row<A>(
         p.text_dim,
     );
 
-    let font = FontId::proportional(crate::ui::theme::size::BODY);
+    let font = FontId::proportional(crate::ui::theme::size::body());
     let mut job = LayoutJob::default();
     let mut run = String::new();
     let mut run_hit = false;

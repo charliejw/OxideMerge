@@ -20,6 +20,18 @@ release on GitHub uses its section of this file as the release notes.
   `docs/theme.schema.json` lets editors complete and check theme files.
 - Thanks to [midvok](https://github.com/midvok) for recommending theme support in
   [issue #1](https://github.com/kuopinghsu/OxideMerge/issues/1).
+- *Options → General* sets an *Interface font* for menus, dialogs, lists and toolbars and a *Code
+  font* for the text, diff and binary views, each a family and a size in points. By default both
+  follow the desktop's fonts (KDE Plasma, GNOME, fontconfig, the Windows message font, San
+  Francisco on macOS), found in the system and user font folders, so the application no longer
+  falls back to its built-in fonts where the fonts sit at other paths, as on openSUSE. The family
+  lists every installed font, fixed-width ones first for code. The size is picked from common sizes
+  or stepped a point at a time with − and +: 6 to 24 pt for the interface, 6 to 40 pt for code. A
+  reset button goes back to the desktop's font, and a sample line shows the code font. Controls
+  grow with a bigger interface font so its text isn't cut off, while icons keep their size. PDF
+  reports embed the same fonts where their licences allow.
+- Thanks to [midvok](https://github.com/midvok) for recommending the system and custom fonts in
+  [issue #2](https://github.com/kuopinghsu/OxideMerge/issues/2).
 - *Themes* in the theme editor loads one of eight popular themes built into OxideMerge,
   Catppuccin Mocha, Dracula, GitHub, Gruvbox, Nord, One, Solarized and Tokyo Night, with both their light and dark colors, or a
   theme file of the `themes` folder in the settings folder, where themes are exported first. Each
@@ -50,6 +62,9 @@ release on GitHub uses its section of this file as the release notes.
 
 ### Changed
 
+- *View → Zoom* changes the code font by one point and saves it, and *Reset Zoom* goes back to the
+  desktop's size rather than to 14. A *Font size* set in earlier versions becomes the code font's
+  size. Text is drawn on whole pixels with light hinting, which looks sharper than before.
 - The Options dialog no longer closes on a click beside it, which dropped every change made in it;
   it closes with Escape or its own buttons.
 - CI checks `main` once a day, at 17:00 Taipei time (09:00 UTC), instead of on every push and

@@ -874,7 +874,9 @@ them separately.
   visible around each difference; click the bar to show the hidden lines.
 * *Word wrap* (kbd:[Alt+Z]).
 
-*View → Zoom* (kbd:[Ctrl+{plus}], kbd:[Ctrl+-] and kbd:[Ctrl+0]) changes the text size.
+*View → Zoom* (kbd:[Ctrl+{plus}], kbd:[Ctrl+-] and kbd:[Ctrl+0]) changes the size of the code
+font by one point, and saves it; *Reset Zoom* goes back to the desktop's size. The interface keeps
+its size (see *Interface font* in <<options>>).
 
 *Layout* is available in *View → Layout*, in *Options → General*, and as the *Compact rows* and
 *Aligned rows* buttons on the toolbar of text and binary comparisons: a pair of icons that show two
@@ -5013,7 +5015,19 @@ default values.
 The options are grouped as follows.
 
 General::
-* *Language*, *Theme* (*Light*, *Dark* or *Match system*), *Font size* and *Tab size*.
+* *Language*, *Theme* (*Light*, *Dark* or *Match system*) and *Tab size*.
+* *Interface font* (menus, dialogs, lists and toolbars) and *Code font* (the text, diff and binary
+  views), each with a family and a size in points. By default both follow the desktop: KDE Plasma's
+  and GNOME's font settings, fontconfig's `sans-serif` and `monospace` fonts elsewhere on Linux,
+  the system message font and Cascadia Mono or Consolas on Windows, and San Francisco and SF Mono
+  or Menlo on macOS. The family lists *System default* first and then every installed family,
+  including those in your own font folder; the code font lists fixed-width families first. The size
+  picker lists *System* with the desktop's size first, then common sizes in points; the − and +
+  buttons beside it make the font a point smaller or larger. The interface font goes from 6 to 24 pt,
+  so menus and dialogs still fit the window, and the code font from 6 to 40 pt. PDF reports embed
+  the same fonts where their licences allow it. The reset button beside each goes
+  back to the desktop's family and size, and a line of sample text shows the code font. Controls
+  grow with a bigger interface font, so its text is never cut off; icons keep their size.
 * *Edit theme colors...*: opens the theme editor (see <<theme-editor>>).
 * *Line numbers*, *Location pane*, *View whitespace* and *Syntax highlighting*.
 * *Highlight files up to*: the size in MB above which a file is shown without syntax highlighting

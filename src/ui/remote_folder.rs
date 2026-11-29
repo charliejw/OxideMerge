@@ -625,7 +625,7 @@ impl RemoteFolder {
 
         // The list: a name, a state and each side's size, each in a column of its own.
         let (header, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), Sense::hover());
+            ui.allocate_exact_size(vec2(ui.available_width(), header_height()), Sense::hover());
         let cols = Columns::of(header, sides);
         ui.painter().rect_filled(header, 0.0, p.surface_alt);
         ui.painter().hline(
@@ -638,7 +638,7 @@ impl RemoteFolder {
                 pos2(x, header.center().y),
                 align,
                 text,
-                theme::semibold(theme::size::SMALL),
+                theme::semibold(theme::size::small()),
                 p.text_dim,
             );
         };
@@ -662,9 +662,9 @@ impl RemoteFolder {
         }
         let mut list = egui::ScrollArea::vertical().auto_shrink([false, false]);
         if let Some(index) = self.scroll_to.take() {
-            list = list.vertical_scroll_offset((index as f32 - 2.0).max(0.0) * ROW_HEIGHT);
+            list = list.vertical_scroll_offset((index as f32 - 2.0).max(0.0) * row_height());
         }
-        list.show_rows(ui, ROW_HEIGHT, self.rows.len(), |ui, range| {
+        list.show_rows(ui, row_height(), self.rows.len(), |ui, range| {
             for index in range {
                 let row = &self.rows[index];
                 let shown = self.shown(row);
@@ -773,8 +773,12 @@ fn bytes_text(read: u64, total: u64) -> String {
     }
 }
 
-const HEADER_HEIGHT: f32 = 26.0;
-const ROW_HEIGHT: f32 = 26.0;
+fn header_height() -> f32 {
+    26.0 + crate::ui::theme::grow()
+}
+fn row_height() -> f32 {
+    26.0 + crate::ui::theme::grow()
+}
 
 /// Where the columns of the list are across `rect`, a row or the header: the name takes what
 /// the state and the sizes, one for each side, leave.
@@ -906,7 +910,7 @@ fn remote_compare_row(
 ) -> egui::Response {
     let p = pal(ui);
     let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.path));
     let sides = row.present.len();
     let cols = Columns::of(rect, sides);
@@ -937,7 +941,7 @@ fn remote_compare_row(
     };
     let icon_rect = Rect::from_center_size(pos2(cols.name.min + 8.0, mid), egui::Vec2::splat(16.0));
     crate::ui::icons::paint(ui.painter(), icon_rect, icon, tint);
-    let font = FontId::proportional(theme::size::DENSE);
+    let font = FontId::proportional(theme::size::dense());
     let (folder, name) = match row.path.rfind('/') {
         Some(i) => row.path.split_at(i + 1),
         None => ("", row.path.as_str()),
@@ -963,7 +967,7 @@ fn remote_compare_row(
     let (fg, bg, mark) = shown.tone(ui, sides);
     let text = ui
         .painter()
-        .layout_no_wrap(status_text, theme::semibold(theme::size::SMALL), fg);
+        .layout_no_wrap(status_text, theme::semibold(theme::size::small()), fg);
     let lead = if waiting || mark.is_some() { 16.0 } else { 0.0 };
     let pill = Rect::from_min_size(
         pos2(cols.status.min, mid - 10.0),
@@ -991,7 +995,7 @@ fn remote_compare_row(
                 pos2(col.max, mid),
                 Align2::RIGHT_CENTER,
                 size(*bytes),
-                FontId::proportional(theme::size::SMALL),
+                FontId::proportional(theme::size::small()),
                 p.text_dim,
             );
         }

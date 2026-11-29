@@ -40,11 +40,21 @@ const CELL_CACHE: usize = 20_000;
 const MAX_REFILLS: usize = 4;
 /// How often the files in view are checked for changes on disk.
 const DISK_CHECK: Duration = Duration::from_secs(1);
-const FILE_H: f32 = 34.0;
-const HUNK_H: f32 = 28.0;
-const NOTE_H: f32 = 30.0;
+/// Heights of the file, hunk and note headers, whose text is in the interface font: they grow
+/// with it.
+fn file_h() -> f32 {
+    34.0 + crate::ui::theme::grow()
+}
+fn hunk_h() -> f32 {
+    28.0 + crate::ui::theme::grow()
+}
+fn note_h() -> f32 {
+    30.0 + crate::ui::theme::grow()
+}
 const GAP_H: f32 = 14.0;
-const LIST_ROW_H: f32 = 26.0;
+fn list_row_h() -> f32 {
+    26.0 + crate::ui::theme::grow()
+}
 
 /// Modification time and size of a file, or `None` without one: how a change on disk is noticed.
 type Stamp = Option<(Option<SystemTime>, u64)>;
@@ -351,6 +361,8 @@ pub struct DiffsView {
     height: f32,
     /// Height of a row of text `tops` was measured with.
     row_h: f32,
+    /// [`crate::ui::theme::grow`] when `tops` was laid out, for the headers' heights.
+    grow: f32,
     stale: bool,
     cells: HashMap<(usize, usize), Cells>,
     frame: u64,
@@ -455,6 +467,7 @@ impl DiffsView {
             tops: Vec::new(),
             height: 0.0,
             row_h: 0.0,
+            grow: 0.0,
             stale: true,
             cells: HashMap::new(),
             frame: 0,
@@ -1034,20 +1047,22 @@ impl DiffsView {
                 }
                 self.lines.push(Line::Gap);
             }
-        } else if self.row_h == row_h {
+        } else if self.row_h == row_h && self.grow == crate::ui::theme::grow() {
             return;
         }
         self.stale = false;
         self.row_h = row_h;
+        self.grow = crate::ui::theme::grow();
+        let (file_h, hunk_h, note_h) = (file_h(), hunk_h(), note_h());
         self.tops.clear();
         let mut y = 0.0;
         for l in &self.lines {
             self.tops.push(y);
             y += match l {
-                Line::File(_) => FILE_H,
-                Line::Hunk(..) => HUNK_H,
+                Line::File(_) => file_h,
+                Line::Hunk(..) => hunk_h,
                 Line::Row(..) => row_h,
-                Line::Note(_) => NOTE_H,
+                Line::Note(_) => note_h,
                 Line::Gap => GAP_H,
             };
         }
@@ -1580,7 +1595,7 @@ impl DiffsView {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(tr("report.files"))
-                    .font(theme::semibold(theme::size::DENSE))
+                    .font(theme::semibold(theme::size::dense()))
                     .color(p.text),
             );
             ui.label(egui::RichText::new(self.cards.len().to_string()).color(p.text_dim));
@@ -1589,7 +1604,7 @@ impl DiffsView {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(tr("diffs.stopped"))
-                    .size(theme::size::SMALL)
+                    .size(theme::size::small())
                     .color(p.warning),
             );
         }
@@ -1623,19 +1638,22 @@ impl DiffsView {
             .id_salt(self.id.with("list"))
             .auto_shrink(false)
             .animated(false)
-            .show_rows(ui, LIST_ROW_H, listed.len(), |ui, range| {
+            .show_rows(ui, list_row_h(), listed.len(), |ui, range| {
                 if let Some(row) = reveal {
                     // show_rows positions this child at the first virtual row in range.
-                    let top = ui.max_rect().top() + (row as f32 - range.start as f32) * LIST_ROW_H;
-                    let rect =
-                        Rect::from_min_size(pos2(ui.max_rect().left(), top), vec2(1.0, LIST_ROW_H));
+                    let top =
+                        ui.max_rect().top() + (row as f32 - range.start as f32) * list_row_h();
+                    let rect = Rect::from_min_size(
+                        pos2(ui.max_rect().left(), top),
+                        vec2(1.0, list_row_h()),
+                    );
                     ui.scroll_to_rect(rect, None);
                     ui.ctx().request_repaint();
                 }
                 for &f in &listed[range] {
                     let card = &self.cards[f];
                     let (rect, resp) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), LIST_ROW_H),
+                        vec2(ui.available_width(), list_row_h()),
                         Sense::click(),
                     );
                     let painter = ui.painter_at(rect);
@@ -1653,7 +1671,7 @@ impl DiffsView {
                     };
                     let count_g = painter.layout_no_wrap(
                         count,
-                        FontId::proportional(theme::size::SMALL),
+                        FontId::proportional(theme::size::small()),
                         p.text_dim,
                     );
                     let right = rect.right() - 8.0 - count_g.size().x;
@@ -1674,14 +1692,14 @@ impl DiffsView {
                     job.append(
                         &name,
                         0.0,
-                        TextFormat::simple(FontId::proportional(theme::size::DENSE), p.text),
+                        TextFormat::simple(FontId::proportional(theme::size::dense()), p.text),
                     );
                     if !card.item.rel_dir.is_empty() {
                         job.append(
                             &card.item.rel_dir,
                             8.0,
                             TextFormat::simple(
-                                FontId::proportional(theme::size::CAPTION),
+                                FontId::proportional(theme::size::caption()),
                                 p.text_dim,
                             ),
                         );
@@ -1711,7 +1729,7 @@ impl DiffsView {
 
     fn cards_ui(&mut self, ui: &mut Ui, cfg: &Config, colors: &Colors) {
         let p = pal(ui);
-        let mono = FontId::monospace(cfg.font_size);
+        let mono = FontId::monospace(cfg.code_px());
         let row_h = (ui.fonts_mut(|f| f.row_height(&mono)) + 3.0).round();
         let look = Look {
             mono: &mono,
@@ -1743,7 +1761,7 @@ impl DiffsView {
                 side_name(s, n),
                 0.0,
                 TextFormat::simple(
-                    theme::semibold(theme::size::SMALL),
+                    theme::semibold(theme::size::small()),
                     widgets::side_color(ui, s, n),
                 ),
             );
@@ -1751,7 +1769,7 @@ impl DiffsView {
             job.append(
                 &root,
                 8.0,
-                TextFormat::simple(FontId::proportional(theme::size::SMALL), p.text_dim),
+                TextFormat::simple(FontId::proportional(theme::size::small()), p.text_dim),
             );
             job.wrap = one_line(col.width() - 8.0);
             let g = ui.fonts_mut(|f| f.layout_job(job));
@@ -1767,7 +1785,7 @@ impl DiffsView {
             .auto_shrink(false);
         if let Some(target) = self.scroll_to.take() {
             if let Some(i) = self.lines.iter().position(|&l| l == target) {
-                area = area.vertical_scroll_offset((self.tops[i] - FILE_H).max(0.0));
+                area = area.vertical_scroll_offset((self.tops[i] - file_h()).max(0.0));
             }
         }
         let mut act: Option<Act> = None;
@@ -1934,7 +1952,7 @@ impl DiffsView {
         let text_right = bui.min_rect().left() - 8.0;
 
         let mut summary = LayoutJob::default();
-        let small = FontId::proportional(theme::size::SMALL);
+        let small = FontId::proportional(theme::size::small());
         match &card.body {
             Body::Loading => summary.append(
                 tr("msg.comparing"),
@@ -1956,7 +1974,7 @@ impl DiffsView {
                             summary.append(
                                 &format!("{sign}{v}"),
                                 8.0,
-                                TextFormat::simple(theme::semibold(theme::size::SMALL), color),
+                                TextFormat::simple(theme::semibold(theme::size::small()), color),
                             );
                         }
                     }
@@ -1973,20 +1991,20 @@ impl DiffsView {
             name.append(
                 "● ",
                 0.0,
-                TextFormat::simple(theme::semibold(theme::size::CONTROL), p.accent),
+                TextFormat::simple(theme::semibold(theme::size::control()), p.accent),
             );
         }
         if !card.item.rel_dir.is_empty() {
             name.append(
                 &format!("{}/", card.item.rel_dir),
                 0.0,
-                TextFormat::simple(FontId::proportional(theme::size::CONTROL), p.text_dim),
+                TextFormat::simple(FontId::proportional(theme::size::control()), p.text_dim),
             );
         }
         name.append(
             &card.item.name,
             0.0,
-            TextFormat::simple(theme::semibold(theme::size::CONTROL), p.text),
+            TextFormat::simple(theme::semibold(theme::size::control()), p.text),
         );
         let left = rect.left() + 50.0;
         name.wrap = one_line((sx - 12.0 - left).max(20.0));
@@ -2038,17 +2056,17 @@ impl DiffsView {
                 &[("i", (h + 1).to_string()), ("n", d.hunks.len().to_string())],
             ),
             0.0,
-            TextFormat::simple(theme::semibold(theme::size::SMALL), p.text),
+            TextFormat::simple(theme::semibold(theme::size::small()), p.text),
         );
         job.append(
             kind,
             10.0,
-            TextFormat::simple(FontId::proportional(theme::size::SMALL), p.accent),
+            TextFormat::simple(FontId::proportional(theme::size::small()), p.accent),
         );
         job.append(
             &ranges,
             10.0,
-            TextFormat::simple(FontId::proportional(theme::size::SMALL), p.text_dim),
+            TextFormat::simple(FontId::proportional(theme::size::small()), p.text_dim),
         );
         job.wrap = one_line((rect.width() - 110.0).max(20.0));
         let g = ui.fonts_mut(|fonts| fonts.layout_job(job));
@@ -2200,7 +2218,7 @@ impl DiffsView {
             pos2(rect.left() + 16.0, rect.center().y),
             Align2::LEFT_CENTER,
             text,
-            FontId::proportional(theme::size::DENSE),
+            FontId::proportional(theme::size::dense()),
             p.text_dim,
         );
     }
@@ -2338,6 +2356,17 @@ fn line_job(
 mod tests {
     use super::*;
 
+    /// The headers' text is in the interface font: their rows grow with it.
+    #[test]
+    fn headers_grow_with_the_interface_font() {
+        let classic = (file_h(), hunk_h(), note_h());
+        crate::ui::theme::set_ui_px(28.0);
+        assert!(file_h() >= classic.0 + 14.0);
+        assert!(hunk_h() > classic.1 && note_h() > classic.2);
+        crate::ui::theme::set_ui_px(0.0);
+        assert_eq!((file_h(), hunk_h(), note_h()), classic);
+    }
+
     /// Lines only one file has are in the color of added lines and changed ones in that of
     /// changes, as the compare of a single file colors them.
     #[test]
@@ -2461,7 +2490,7 @@ mod tests {
             view.step(true);
         }
         assert_eq!(view.current, Some((29, 0)));
-        assert!(sidebar_offset(&mut view) > 20.0 * LIST_ROW_H);
+        assert!(sidebar_offset(&mut view) > 20.0 * list_row_h());
 
         for _ in 1..30 {
             view.step(false);
@@ -2974,7 +3003,7 @@ mod tests {
 
     #[test]
     fn marks_cut_with_the_line_and_tabs_expand() {
-        let font = FontId::monospace(theme::size::SMALL);
+        let font = FontId::monospace(theme::size::small());
         let colors = (Color32::WHITE, Color32::RED);
         let line = "é".repeat(SHOWN_CHARS * 3);
         let job = line_job(&line, &[0..2, 10..line.len()], &font, colors, 100.0, 4);

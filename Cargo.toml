@@ -59,6 +59,9 @@ tempfile = "3"
 trash = "5"
 sys-locale = "0.3"
 ttf-parser = "0.25"
+# Finds the file of a font family in the system and user font folders, and lists the families
+# installed, for the interface and code fonts.
+fontdb = "0.24"
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 ureq = "3"
 url = "2.5.9"
@@ -89,7 +92,7 @@ objc2-foundation = { version = "0.2", default-features = false, features = ["std
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # An xz coder of its own, so that tests check `.tar.xz` files against another one.

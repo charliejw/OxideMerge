@@ -629,13 +629,197 @@ impl OptTab {
     ];
 }
 
+/// Sample text of the code font in Options: letters that look alike in some fonts, and
+/// brackets and an arrow.
+const FONT_PREVIEW: &str = "The quick brown fox  0O 1lI {}[] =>";
+
+/// The interface and code fonts of Options, each with its family, size and a reset, and a
+/// sample of the code font.
+fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
+    use crate::config::FontChoice;
+    use crate::ui::system_fonts;
+    for (id, key, choice, system, mono, range) in [
+        (
+            "ui_font",
+            "opt.ui_font",
+            &mut c.ui_font,
+            system_fonts::ui(),
+            false,
+            FontChoice::UI_SIZES,
+        ),
+        (
+            "code_font",
+            "opt.code_font",
+            &mut c.code_font,
+            system_fonts::code(),
+            true,
+            FontChoice::SIZES,
+        ),
+    ] {
+        ui.label(tr(key));
+        ui.horizontal(|ui| {
+            // Room for the size and the reset beside the family, in narrow windows too.
+            let size_width = font_size_width(ui, system);
+            let button = 30.0 + 2.0 * ui.spacing().button_padding.x.min(4.0) + 6.0;
+            let width =
+                (ui.available_width() - size_width - 3.0 * button - 24.0).clamp(90.0, 180.0);
+            font_family_pick(ui, id, choice, system, mono, width);
+            ui.add_space(6.0);
+            ui.scope(|ui| font_size_field(ui, id, choice, system, &range, size_width));
+            ui.add_space(4.0);
+            let reset = ui
+                .add_enabled_ui(*choice != crate::config::FontChoice::default(), |ui| {
+                    widgets::ghost_icon_button(ui, Icon::Undo, "")
+                })
+                .inner
+                .on_hover_text(tr("opt.font_reset"));
+            if reset.clicked() {
+                *choice = crate::config::FontChoice::default();
+            }
+        });
+    }
+    ui.label(
+        egui::RichText::new(FONT_PREVIEW)
+            .font(egui::FontId::monospace(c.code_px()))
+            .color(theme::palette(ui.visuals().dark_mode).text_dim),
+    );
+}
+
+/// The family of a font in Options: the desktop's first, then the installed ones, those that
+/// are fixed-width first when `mono`.
+fn font_family_pick(
+    ui: &mut egui::Ui,
+    id: &str,
+    choice: &mut crate::config::FontChoice,
+    system: &crate::ui::system_fonts::SystemFont,
+    mono: bool,
+    width: f32,
+) {
+    let system_name = if system.label.is_empty() {
+        tr("opt.font_system").to_string()
+    } else {
+        format!("{} ({})", tr("opt.font_system"), system.label)
+    };
+    let selected = if choice.family.is_empty() {
+        system_name.clone()
+    } else {
+        choice.family.clone()
+    };
+    // A width of its own, which the name of the family is cut to when longer.
+    let height = ui.spacing().interact_size.y;
+    ui.allocate_ui(egui::vec2(width, height), |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(selected)
+            .width(width)
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut choice.family, String::new(), system_name);
+                ui.separator();
+                let families = crate::ui::system_fonts::families();
+                let first = families.iter().filter(|f| !mono || f.mono);
+                let rest = families.iter().filter(|f| mono && !f.mono);
+                for f in first.chain(rest) {
+                    // A name is copied only once picked: the list may hold thousands.
+                    if ui
+                        .selectable_label(choice.family == f.name, &f.name)
+                        .clicked()
+                    {
+                        choice.family.clone_from(&f.name);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr("opt.font_family_tip"));
+    });
+}
+
+/// A size in points, without decimals when whole.
+fn points(n: f64) -> String {
+    if n.fract().abs() < 0.05 {
+        format!("{n:.0}")
+    } else {
+        format!("{n:.1}")
+    }
+}
+
+/// Width of the size picker of Options: room for its longest entry, "System (13 pt)".
+fn font_size_width(ui: &egui::Ui, system: &crate::ui::system_fonts::SystemFont) -> f32 {
+    let text = format!(
+        "{} ({} pt)",
+        tr("opt.font_size_system"),
+        points(f64::from(system.size))
+    );
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text_width = ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x);
+    // The arrow and the padding of the box beside the text.
+    text_width + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x + 4.0
+}
+
+/// The size of a font in Options: a list of common sizes in points, headed by the desktop's
+/// ("System (13 pt)", shown until a size is chosen), between buttons a point smaller and larger.
+fn font_size_field(
+    ui: &mut egui::Ui,
+    id: &str,
+    choice: &mut crate::config::FontChoice,
+    system: &crate::ui::system_fonts::SystemFont,
+    range: &std::ops::RangeInclusive<f32>,
+    width: f32,
+) {
+    use crate::config::FontChoice;
+    let system_name = format!(
+        "{} ({} pt)",
+        tr("opt.font_size_system"),
+        points(f64::from(system.size))
+    );
+    let size_name = |size: f32| format!("{} pt", points(f64::from(size)));
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let smaller = tr("opt.font_smaller");
+    if widgets::icon_button_enabled(
+        ui,
+        choice.can_step(system, -1.0, range),
+        Icon::Minus,
+        smaller,
+    )
+    .clicked()
+    {
+        choice.step(system, -1.0, range);
+    }
+    let selected = if choice.size > 0.0 {
+        size_name(choice.size)
+    } else {
+        system_name.clone()
+    };
+    egui::ComboBox::from_id_salt((id, "size"))
+        .selected_text(selected)
+        .width(width)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut choice.size, 0.0, &system_name);
+            ui.separator();
+            for size in FontChoice::size_choices(choice.size, range) {
+                let on = (choice.size - size).abs() < 0.05;
+                if ui.selectable_label(on, size_name(size)).clicked() {
+                    choice.size = size;
+                }
+            }
+        })
+        .response
+        .on_hover_text(tr("opt.font_size_tip"));
+    let larger = tr("opt.font_larger");
+    if widgets::icon_button_enabled(ui, choice.can_step(system, 1.0, range), Icon::Plus, larger)
+        .clicked()
+    {
+        choice.step(system, 1.0, range);
+    }
+}
+
 /// Every setting shown in the Options dialog, by the tab that holds it, for search.
 const OPT_INDEX: &[(OptTab, &str)] = &[
     (OptTab::General, "menu.language"),
     (OptTab::General, "view.theme"),
     (OptTab::General, "theme.edit"),
     (OptTab::General, "theme.kde"),
-    (OptTab::General, "opt.font_size"),
+    (OptTab::General, "opt.ui_font"),
+    (OptTab::General, "opt.code_font"),
     (OptTab::General, "opt.tab_size"),
     (OptTab::General, "view.layout"),
     (OptTab::General, "view.layout_compact"),
@@ -2398,7 +2582,9 @@ fn remote_chooser_size(ctx: &egui::Context) -> egui::Vec2 {
 /// The size of the remote chooser in a window with room for it.
 const REMOTE_CHOOSER_SIZE: egui::Vec2 = vec2(640.0, 520.0);
 /// The height of one entry of the remote chooser's list.
-const REMOTE_ROW_HEIGHT: f32 = 28.0;
+fn remote_row_height() -> f32 {
+    28.0 + crate::ui::theme::grow()
+}
 /// How far an entry of a folder opened in place is set in from that folder.
 const REMOTE_INDENT: f32 = 16.0;
 /// How wide the check box at the left of each entry of the remote chooser is.
@@ -2434,8 +2620,10 @@ fn remote_row(
     let p = pal(ui);
     let indent = depth as f32 * REMOTE_INDENT;
     // Not a stop for Tab: the arrow keys go through the list as a whole.
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width(), REMOTE_ROW_HEIGHT), Sense::CLICK);
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), remote_row_height()),
+        Sense::CLICK,
+    );
     resp.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, &entry.name)
     });
@@ -2472,7 +2660,7 @@ fn remote_row(
         if entry.kind == remote::EntryKind::File {
             let size = ui.painter().layout_no_wrap(
                 report::fmt_size(Some(entry.size)),
-                FontId::proportional(theme::size::SMALL),
+                FontId::proportional(theme::size::small()),
                 p.text_dim,
             );
             right -= size.size().x;
@@ -2488,7 +2676,7 @@ fn remote_row(
             ui,
             Some(egui::TextWrapMode::Truncate),
             (right - left).max(24.0),
-            FontId::proportional(theme::size::BODY),
+            FontId::proportional(theme::size::body()),
         );
         ui.painter().galley(
             egui::pos2(left, rect.center().y - name.size().y / 2.0),
@@ -2661,7 +2849,7 @@ fn remote_chooser(
     let mut moved = None;
     let mut toggle = None;
     if keys && count > 0 {
-        let page = ((b.view_height / REMOTE_ROW_HEIGHT) as usize).max(1);
+        let page = ((b.view_height / remote_row_height()) as usize).max(1);
         let at = b.cursor;
         let last = count - 1;
         ctx.input(|i| {
@@ -2817,7 +3005,7 @@ fn remote_chooser(
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(name)
-                                            .font(theme::semibold(theme::size::CONTROL)),
+                                            .font(theme::semibold(theme::size::control())),
                                     )
                                     .selectable(false),
                                 );
@@ -2914,7 +3102,7 @@ fn remote_chooser(
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(words)
-                        .size(theme::size::SMALL)
+                        .size(theme::size::small())
                         .color(color),
                 )
                 .wrap(),
@@ -2996,8 +3184,8 @@ fn remote_chooser_list(ui: &mut egui::Ui, b: &mut RemoteBrowse, ask: &mut Browse
         .auto_shrink([false, false]);
     if std::mem::take(&mut b.reveal) {
         if let Some(c) = b.cursor {
-            let top = c as f32 * REMOTE_ROW_HEIGHT;
-            let bottom = top + REMOTE_ROW_HEIGHT - b.view_height;
+            let top = c as f32 * remote_row_height();
+            let bottom = top + remote_row_height() - b.view_height;
             if top < b.offset {
                 area = area.vertical_scroll_offset(top);
             } else if b.view_height > 0.0 && bottom > b.offset {
@@ -3012,7 +3200,7 @@ fn remote_chooser_list(ui: &mut egui::Ui, b: &mut RemoteBrowse, ask: &mut Browse
     let mut ticked = None;
     let mut toggle = None;
     let (shift, command) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
-    let out = area.show_rows(ui, REMOTE_ROW_HEIGHT, b.rows.len(), |ui, range| {
+    let out = area.show_rows(ui, remote_row_height(), b.rows.len(), |ui, range| {
         for i in range {
             let row = &b.rows[i];
             let e = match &row.what {
@@ -3035,7 +3223,7 @@ fn remote_chooser_list(ui: &mut egui::Ui, b: &mut RemoteBrowse, ask: &mut Browse
                         ),
                     };
                     ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), REMOTE_ROW_HEIGHT),
+                        vec2(ui.available_width(), remote_row_height()),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.add_space(row.depth as f32 * REMOTE_INDENT + REMOTE_TICK + 24.0);
@@ -3477,6 +3665,12 @@ pub struct OxideMergeApp {
     close_queue: Vec<u64>,
     toasts: Vec<Toast>,
     font_lang: String,
+    /// The interface and code font families the fonts were last installed with.
+    applied_families: fonts::Families,
+    /// The families PDF reports were last told to embed (see [`fonts::set_document_families`]).
+    document_families: fonts::Families,
+    /// The interface font size the style was last built for, in egui points.
+    applied_ui_px: Option<f32>,
     applied_lang: String,
     /// The dark mode and look the style was last built for.
     visuals_dark: Option<(bool, theme::Look)>,
@@ -4114,14 +4308,14 @@ fn recent_card(ui: &mut egui::Ui, w: f32, paths: &[String]) -> egui::Response {
         egui::pos2(x, rect.center().y - if has_dirs { 8.0 } else { 0.0 }),
         Align2::LEFT_CENTER,
         names.join("  ↔  "),
-        theme::semibold(theme::size::CONTROL),
+        theme::semibold(theme::size::control()),
         p.text,
     );
     clip.text(
         egui::pos2(x, rect.center().y + 9.0),
         Align2::LEFT_CENTER,
         dirs.join("  ↔  "),
-        FontId::proportional(theme::size::SMALL),
+        FontId::proportional(theme::size::small()),
         p.text_dim,
     );
     widgets::focus_ring(ui, &resp, rect, theme::radius::LG);
@@ -4290,14 +4484,14 @@ fn option_result_row(ui: &mut egui::Ui, icon: Icon, label: &str, tab: &str) -> e
         egui::pos2(x, rect.center().y - 8.0),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         p.text,
     );
     clip.text(
         egui::pos2(x, rect.center().y + 9.0),
         Align2::LEFT_CENTER,
         tab,
-        FontId::proportional(theme::size::SMALL),
+        FontId::proportional(theme::size::small()),
         p.text_dim,
     );
     widgets::focus_ring(ui, &resp, rect, theme::radius::MD);
@@ -4344,7 +4538,7 @@ fn drop_overlay(ctx: &egui::Context, filling_dialog: bool) {
         c + vec2(0.0, 14.0),
         Align2::CENTER_CENTER,
         title,
-        theme::semibold(theme::size::HEADING),
+        theme::semibold(theme::size::heading()),
         p.text,
     );
     if !filling_dialog {
@@ -4352,7 +4546,7 @@ fn drop_overlay(ctx: &egui::Context, filling_dialog: bool) {
             c + vec2(0.0, 42.0),
             Align2::CENTER_CENTER,
             tr("app.drop_overlay_desc"),
-            FontId::proportional(theme::size::BODY),
+            FontId::proportional(theme::size::body()),
             p.text_dim,
         );
     }
@@ -4384,7 +4578,12 @@ impl OxideMergeApp {
             super::syntax::warm();
         }
         let lang = i18n::current_language().to_string();
-        fonts::setup(&cc.egui_ctx, &lang);
+        let families = cfg.font_families();
+        fonts::setup_with(&cc.egui_ctx, &lang, &families);
+        let chosen_families = cfg.chosen_families();
+        fonts::set_document_families(&chosen_families);
+        // Zoom In and Out change the code font, which egui's own zoom would scale with everything.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         #[cfg(target_os = "macos")]
         crate::ui::macos::ask_before_quitting();
         let applied_lang = cfg.language.clone();
@@ -4445,6 +4644,9 @@ impl OxideMergeApp {
             close_queue: Vec::new(),
             toasts: Vec::new(),
             font_lang: lang,
+            document_families: chosen_families,
+            applied_families: families,
+            applied_ui_px: None,
             applied_lang,
             visuals_dark: None,
             applied_colors: None,
@@ -7907,6 +8109,21 @@ impl OxideMergeApp {
         }
     }
 
+    /// Makes the code font `step` points bigger or smaller, from the size in use, or goes back
+    /// to the desktop's size when `None`. An open Options dialog takes the size too: its
+    /// settings are those shown, and OK would put back the size of before.
+    fn zoom_code(&mut self, step: Option<f32>) {
+        let system = crate::ui::system_fonts::code();
+        let range = crate::config::FontChoice::SIZES;
+        let dialog = self.options_dlg.as_mut().map(|d| &mut d.cfg.code_font);
+        for font in std::iter::once(&mut self.cfg.code_font).chain(dialog) {
+            match step {
+                Some(step) => font.step(system, step, &range),
+                None => font.size = 0.0,
+            }
+        }
+    }
+
     fn open_options(&mut self, tab: OptTab) {
         self.options_dlg = Some(OptionsDialog {
             original_dark_mode: self.cfg.dark_mode,
@@ -8476,9 +8693,9 @@ impl OxideMergeApp {
             Cmd::Filters => self.filters_dlg = true,
             Cmd::EditRules => self.open_options(OptTab::Rules),
             Cmd::EditTheme => self.open_theme_editor(),
-            Cmd::ZoomIn => self.cfg.font_size = (self.cfg.font_size + 1.0).min(40.0),
-            Cmd::ZoomOut => self.cfg.font_size = (self.cfg.font_size - 1.0).max(7.0),
-            Cmd::ZoomReset => self.cfg.font_size = 14.0,
+            Cmd::ZoomIn => self.zoom_code(Some(1.0)),
+            Cmd::ZoomOut => self.zoom_code(Some(-1.0)),
+            Cmd::ZoomReset => self.zoom_code(None),
             Cmd::NextTab => {
                 if !self.tabs.is_empty() {
                     self.active = (self.active + 1) % self.tabs.len();
@@ -10847,8 +11064,8 @@ impl OxideMergeApp {
             let mut brand = logo.rect;
             // Narrow windows give the name's room to the menus and icons.
             if ui.available_width() > 640.0 {
-                let name =
-                    egui::RichText::new("OxideMerge").font(theme::semibold(theme::size::SUBTITLE));
+                let name = egui::RichText::new("OxideMerge")
+                    .font(theme::semibold(theme::size::subtitle()));
                 brand = brand.union(ui.add(egui::Label::new(name).selectable(false)).rect);
             }
             let about = ui
@@ -11322,9 +11539,9 @@ impl OxideMergeApp {
                         let full = t.title();
                         let (title, folders) = tab_label(&full, &t.paths());
                         let font = if active {
-                            theme::semibold(theme::size::DENSE)
+                            theme::semibold(theme::size::dense())
                         } else {
-                            FontId::proportional(theme::size::DENSE)
+                            FontId::proportional(theme::size::dense())
                         };
                         let galley = ui.painter().layout_no_wrap(
                             shorten(&title, 40),
@@ -11334,7 +11551,7 @@ impl OxideMergeApp {
                         let sub = folders.map(|f| {
                             ui.painter().layout_no_wrap(
                                 shorten(&f, 36),
-                                FontId::proportional(theme::size::CAPTION),
+                                FontId::proportional(theme::size::caption()),
                                 p.text_dim,
                             )
                         });
@@ -11619,10 +11836,10 @@ impl OxideMergeApp {
                     ui.label(
                         egui::RichText::new("•")
                             .color(p.border_strong)
-                            .size(theme::size::CAPTION),
+                            .size(theme::size::caption()),
                     );
                 }
-                let text = egui::RichText::new(part).size(theme::size::SMALL);
+                let text = egui::RichText::new(part).size(theme::size::small());
                 // Read out when it changes: the difference selected, the conflicts left, a
                 // comparison's progress.
                 let shown = ui.label(if k == 0 {
@@ -11640,7 +11857,7 @@ impl OxideMergeApp {
                     .unwrap_or_default();
                 ui.label(
                     egui::RichText::new(lang)
-                        .size(theme::size::SMALL)
+                        .size(theme::size::small())
                         .color(p.text_dim),
                 );
                 let (r, _) = ui.allocate_exact_size(vec2(13.0, 13.0), Sense::hover());
@@ -11674,11 +11891,11 @@ impl OxideMergeApp {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
                                 egui::RichText::new("OxideMerge")
-                                    .font(theme::semibold(theme::size::DISPLAY)),
+                                    .font(theme::semibold(theme::size::display())),
                             );
                             ui.label(
                                 egui::RichText::new(tr("about.slogan"))
-                                    .size(theme::size::SUBTITLE)
+                                    .size(theme::size::subtitle())
                                     .color(p.text_dim),
                             );
                         });
@@ -11704,7 +11921,7 @@ impl OxideMergeApp {
                                 }
                                 ui.label(
                                     egui::RichText::new(tr("start.conflict_desc"))
-                                        .size(theme::size::SMALL)
+                                        .size(theme::size::small())
                                         .color(p.text_dim),
                                 );
                             });
@@ -11723,7 +11940,7 @@ impl OxideMergeApp {
                                 }
                                 ui.label(
                                     egui::RichText::new(tr("start.baselines_desc"))
-                                        .size(theme::size::SMALL)
+                                        .size(theme::size::small())
                                         .color(p.text_dim),
                                 );
                             });
@@ -11751,11 +11968,11 @@ impl OxideMergeApp {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         ui.label(
                                             egui::RichText::new(tr("start.try_title"))
-                                                .font(theme::semibold(theme::size::SUBTITLE)),
+                                                .font(theme::semibold(theme::size::subtitle())),
                                         );
                                         ui.label(
                                             egui::RichText::new(tr("start.try_desc"))
-                                                .size(theme::size::SMALL)
+                                                .size(theme::size::small())
                                                 .color(p.text_dim),
                                         );
                                     });
@@ -11937,7 +12154,7 @@ impl OxideMergeApp {
                     widgets::inline_icon(ui, Icon::Compare, p.accent);
                     ui.label(
                         egui::RichText::new(tr("start.compare"))
-                            .font(theme::semibold(theme::size::SUBTITLE)),
+                            .font(theme::semibold(theme::size::subtitle())),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         widgets::toggle_button(
@@ -12007,7 +12224,7 @@ impl OxideMergeApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(tr("start.drop_hint"))
-                                .size(theme::size::SMALL)
+                                .size(theme::size::small())
                                 .color(p.text_dim),
                         );
                         widgets::inline_icon(ui, Icon::Drop, p.text_dim);
@@ -12576,10 +12793,7 @@ impl OxideMergeApp {
                                         ui.checkbox(&mut c.kde_colors, tr("theme.kde"))
                                             .on_hover_text(tr("theme.kde_tip"));
                                     }
-                                    ui.add(
-                                        egui::Slider::new(&mut c.font_size, 8.0..=32.0)
-                                            .text(tr("opt.font_size")),
-                                    );
+                                    font_settings(ui, c);
                                     ui.add(
                                         egui::Slider::new(&mut c.tab_size, 1..=16)
                                             .text(tr("opt.tab_size")),
@@ -13372,7 +13586,7 @@ impl OxideMergeApp {
                                 }
                                 let said = ui.add(
                                     egui::Label::new(
-                                        egui::RichText::new(&t.text).size(theme::size::CONTROL),
+                                        egui::RichText::new(&t.text).size(theme::size::control()),
                                     )
                                     .wrap(),
                                 );
@@ -13750,6 +13964,7 @@ impl eframe::App for OxideMergeApp {
         }
         let shown = self.options_dlg.as_ref().map_or(&self.cfg, |d| &d.cfg);
         let mut look = (shown.dark_mode, theme::Look::of(shown));
+        let (ui_px, families) = (shown.ui_px(), shown.font_families());
         // Drawn in software or sent across the network, every frame of an animation costs a
         // full window drawn by the processor or sent as pixels: a jump to a difference far away
         // scrolls there over a dozen frames and can take seconds. Motion is reduced there, so
@@ -13775,7 +13990,12 @@ impl eframe::App for OxideMergeApp {
             theme::set_custom(light, dark);
             self.applied_colors = Some((light.clone(), dark.clone()));
         }
-        if self.visuals_dark != Some(look) || colors_changed {
+        let size_changed = self.applied_ui_px != Some(ui_px);
+        if size_changed {
+            theme::set_ui_px(ui_px);
+            self.applied_ui_px = Some(ui_px);
+        }
+        if self.visuals_dark != Some(look) || colors_changed || size_changed {
             self.visuals_dark = Some(look);
             theme::apply(ctx, look.0, look.1);
         }
@@ -13783,9 +14003,16 @@ impl eframe::App for OxideMergeApp {
             i18n::set_language(&self.cfg.language);
             self.applied_lang = self.cfg.language.clone();
         }
-        if self.font_lang != i18n::current_language() {
+        if self.font_lang != i18n::current_language() || self.applied_families != families {
             self.font_lang = i18n::current_language().to_string();
-            fonts::setup(ctx, &self.font_lang);
+            fonts::setup_with(ctx, &self.font_lang, &families);
+            self.applied_families = families;
+        }
+        // Reports take the fonts of the settings, not those of an Options draft.
+        let saved_families = self.cfg.chosen_families();
+        if self.document_families != saved_families {
+            fonts::set_document_families(&saved_families);
+            self.document_families = saved_families;
         }
 
         self.pass_on();

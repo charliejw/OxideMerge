@@ -11,24 +11,96 @@ pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
 
-/// Type scale, in points.
+/// Type scale, in egui points, for the interface font size in use (see [`set_ui_px`]): body
+/// text is that size and the others keep their proportions to it.
 pub mod size {
+    fn scaled(classic: f32) -> f32 {
+        classic * super::ui_scale()
+    }
     /// Shortcut hints, counts and secondary lines.
-    pub const CAPTION: f32 = 11.5;
+    pub fn caption() -> f32 {
+        scaled(11.5)
+    }
     /// Column headers, chips, badges and details.
-    pub const SMALL: f32 = 12.0;
+    pub fn small() -> f32 {
+        scaled(12.0)
+    }
     /// Dense rows and compact action bars.
-    pub const DENSE: f32 = 13.0;
+    pub fn dense() -> f32 {
+        scaled(13.0)
+    }
     /// Buttons and other controls.
-    pub const CONTROL: f32 = 13.5;
-    pub const BODY: f32 = 14.0;
+    pub fn control() -> f32 {
+        scaled(13.5)
+    }
+    /// Monospace text outside the text, diff and binary views.
+    pub fn mono() -> f32 {
+        scaled(13.5)
+    }
+    pub fn body() -> f32 {
+        scaled(14.0)
+    }
     /// Section and card titles.
-    pub const SUBTITLE: f32 = 15.0;
+    pub fn subtitle() -> f32 {
+        scaled(15.0)
+    }
     /// Dialog titles.
-    pub const TITLE: f32 = 17.0;
-    pub const HEADING: f32 = 20.0;
+    pub fn title() -> f32 {
+        scaled(17.0)
+    }
+    pub fn heading() -> f32 {
+        scaled(20.0)
+    }
     /// The application name on the start page and in About.
-    pub const DISPLAY: f32 = 28.0;
+    pub fn display() -> f32 {
+        scaled(28.0)
+    }
+}
+
+/// The interface font size in use, in egui points, as bits; set by [`set_ui_px`]. Tests run in
+/// parallel, so each test thread has its own.
+#[cfg(not(test))]
+static UI_PX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(test)]
+thread_local! {
+    static UI_PX: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// Body text of the interface is `px` egui points from now on; call [`apply`] after it for the
+/// egui style to follow.
+pub fn set_ui_px(px: f32) {
+    #[cfg(not(test))]
+    UI_PX.store(px.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    UI_PX.set(px);
+}
+
+/// Body text size of the interface, in egui points.
+pub fn ui_px() -> f32 {
+    #[cfg(not(test))]
+    let px = f32::from_bits(UI_PX.load(std::sync::atomic::Ordering::Relaxed));
+    #[cfg(test)]
+    let px = UI_PX.get();
+    if px > 0.0 {
+        px
+    } else {
+        crate::ui::system_fonts::CLASSIC_PX
+    }
+}
+
+/// The interface size against the size the type scale was made for.
+pub fn ui_scale() -> f32 {
+    ui_px() / crate::ui::system_fonts::CLASSIC_PX
+}
+
+/// How much taller controls and rows are than at the size the type scale was made for, so that
+/// bigger text fits: a row of text is about 1.3 times its size. Controls never shrink, as their
+/// icons keep their size.
+pub fn grow() -> f32 {
+    ((ui_px() - crate::ui::system_fonts::CLASSIC_PX) * 1.3)
+        .max(0.0)
+        .round()
 }
 
 /// Corner radii, for `CornerRadius::same` and the painter.
@@ -564,11 +636,11 @@ pub fn apply(ctx: &egui::Context, dark: bool, look: Look) {
     let mut style = (*ctx.global_style()).clone();
 
     style.text_styles = [
-        (TextStyle::Small, FontId::proportional(size::CAPTION)),
-        (TextStyle::Body, FontId::proportional(size::BODY)),
-        (TextStyle::Button, FontId::proportional(size::BODY)),
-        (TextStyle::Heading, semibold(size::HEADING)),
-        (TextStyle::Monospace, FontId::monospace(13.5)),
+        (TextStyle::Small, FontId::proportional(size::caption())),
+        (TextStyle::Body, FontId::proportional(size::body())),
+        (TextStyle::Button, FontId::proportional(size::body())),
+        (TextStyle::Heading, semibold(size::heading())),
+        (TextStyle::Monospace, FontId::monospace(size::mono())),
     ]
     .into();
 
@@ -576,7 +648,7 @@ pub fn apply(ctx: &egui::Context, dark: bool, look: Look) {
     let step = |n: i8| n as f32;
     s.item_spacing = egui::vec2(step(space::MD), step(space::SM));
     s.button_padding = egui::vec2(step(space::CONTROL), step(space::XS));
-    s.interact_size = egui::vec2(28.0, 26.0);
+    s.interact_size = egui::vec2(28.0, 26.0 + grow());
     s.window_margin = Margin::same(space::XXL);
     s.menu_margin = Margin::same(space::SM);
     s.menu_spacing = step(space::XS);
@@ -590,7 +662,7 @@ pub fn apply(ctx: &egui::Context, dark: bool, look: Look) {
     if look.compact {
         s.item_spacing = egui::vec2(step(space::SM), 3.0);
         s.button_padding = egui::vec2(step(space::MD), step(space::XXS));
-        s.interact_size = egui::vec2(24.0, 22.0);
+        s.interact_size = egui::vec2(24.0, 22.0 + grow());
         s.window_margin = Margin::same(14);
     }
 
@@ -638,6 +710,9 @@ pub fn apply(ctx: &egui::Context, dark: bool, look: Look) {
     v.slider_trailing_fill = true;
     v.striped = false;
     v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
+    // Binning places each glyph at a quarter pixel, which egui's own notes say looks blurrier;
+    // glyphs on whole pixels keep their hinted stems sharp.
+    v.text_options.subpixel_binning = false;
 
     let control = CornerRadius::same(radius::MD);
     let w = &mut v.widgets;

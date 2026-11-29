@@ -1403,7 +1403,7 @@ impl BinaryView {
         let pane_w = (right - left) / n as f32;
         let top = avail.top() + header_h;
         let bottom = avail.bottom();
-        let font = FontId::monospace(cfg.font_size);
+        let font = FontId::monospace(cfg.code_px());
         let row_h = ui.fonts_mut(|f| f.row_height(&font)) + 2.0;
         let char_w = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
         let visible = (bottom - top) / row_h;
@@ -1472,7 +1472,7 @@ impl BinaryView {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(
                                 egui::Label::new(egui::RichText::new(title).font(
-                                    crate::ui::theme::semibold(crate::ui::theme::size::CONTROL),
+                                    crate::ui::theme::semibold(crate::ui::theme::size::control()),
                                 ))
                                 .truncate(),
                             )

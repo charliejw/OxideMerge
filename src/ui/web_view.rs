@@ -410,7 +410,7 @@ impl WebView {
                 ui.label(
                     egui::RichText::new(e)
                         .color(pal.danger)
-                        .size(crate::ui::theme::size::BODY),
+                        .size(crate::ui::theme::size::body()),
                 );
             } else {
                 ui.spinner();

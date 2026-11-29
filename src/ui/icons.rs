@@ -38,6 +38,7 @@ pub enum Icon {
     Folder,
     File,
     Plus,
+    Minus,
     Lock,
     Unlock,
     Eye,
@@ -74,7 +75,7 @@ pub enum Icon {
 
 #[cfg(test)]
 impl Icon {
-    pub const ALL: [Icon; 58] = [
+    pub const ALL: [Icon; 59] = [
         Icon::First,
         Icon::Prev,
         Icon::Next,
@@ -105,6 +106,7 @@ impl Icon {
         Icon::Folder,
         Icon::File,
         Icon::Plus,
+        Icon::Minus,
         Icon::Lock,
         Icon::Unlock,
         Icon::Eye,
@@ -380,6 +382,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             g.line(&[(12.0, 4.0), (12.0, 20.0)]);
             g.line(&[(4.0, 12.0), (20.0, 12.0)]);
         }
+        Icon::Minus => g.line(&[(4.0, 12.0), (20.0, 12.0)]),
         Icon::Lock | Icon::Unlock => {
             pen.closed(&[(3.5, 7.5), (12.5, 7.5), (12.5, 14.0), (3.5, 14.0)]);
             let mut shackle = vec![(10.8, 7.5)];

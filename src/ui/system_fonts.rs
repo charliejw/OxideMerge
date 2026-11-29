@@ -120,6 +120,11 @@ fn windows_message_font() -> Option<SystemFont> {
     let font = metrics.lfMessageFont;
     let len = font.lfFaceName.iter().position(|&c| c == 0).unwrap_or(32);
     let family = String::from_utf16_lossy(&font.lfFaceName[..len]);
+    // A negative height is the em height in pixels; a positive one is the cell height, with the
+    // internal leading, which only the font's metrics would tell: the default size then.
+    if font.lfHeight >= 0 {
+        return (!family.is_empty()).then(|| SystemFont::named(&family, 9.0));
+    }
     // SAFETY: takes no arguments and only reads the system DPI.
     let dpi = unsafe { GetDpiForSystem() }.max(1) as f32;
     let size = (font.lfHeight.unsigned_abs() as f32 * 72.0 / dpi * 2.0).round() / 2.0;
@@ -213,7 +218,39 @@ fn pango_font(value: &str) -> Option<SystemFont> {
     let value = value.trim().trim_matches(|c| c == '\'' || c == '"').trim();
     let (family, size) = value.rsplit_once(' ')?;
     let size: f32 = size.parse().ok().filter(|s: &f32| *s > 0.0)?;
-    let family = family.trim().trim_end_matches(',').trim();
+    let mut family = family.trim().trim_end_matches(',').trim();
+    // Pango names the style after the family ("Cantarell Bold 11"); the family is looked up
+    // without it.
+    const STYLES: &[&str] = &[
+        "Thin",
+        "Ultra-Light",
+        "Extra-Light",
+        "Light",
+        "Semi-Light",
+        "Book",
+        "Regular",
+        "Normal",
+        "Medium",
+        "Semi-Bold",
+        "Demi-Bold",
+        "Bold",
+        "Ultra-Bold",
+        "Extra-Bold",
+        "Heavy",
+        "Black",
+        "Italic",
+        "Oblique",
+        "Condensed",
+        "Semi-Condensed",
+        "Expanded",
+        "Small-Caps",
+    ];
+    while let Some((rest, last)) = family.rsplit_once(' ') {
+        if !STYLES.iter().any(|s| s.eq_ignore_ascii_case(last)) {
+            break;
+        }
+        family = rest.trim_end();
+    }
     (!family.is_empty()).then(|| SystemFont::named(family, size))
 }
 
@@ -344,6 +381,12 @@ mod tests {
         assert_eq!((f.family.as_str(), f.size), ("Cantarell", 11.0));
         let f = pango_font("'Source Code Pro 10.5'").unwrap();
         assert_eq!((f.family.as_str(), f.size), ("Source Code Pro", 10.5));
+        let f = pango_font("'Noto Sans Bold Italic 10'").unwrap();
+        assert_eq!((f.family.as_str(), f.size), ("Noto Sans", 10.0));
+        let f = pango_font("'Ubuntu Medium 11'").unwrap();
+        assert_eq!(f.family, "Ubuntu");
+        // A family whose own name ends in a style word keeps its first word.
+        assert_eq!(pango_font("'Bold 9'").unwrap().family, "Bold");
         assert!(pango_font("''").is_none());
         assert!(pango_font("'Cantarell'").is_none());
     }

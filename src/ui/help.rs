@@ -229,7 +229,7 @@ pub fn show(ctx: &egui::Context, settings: Option<&Path>) -> bool {
                                 "help.settings_file",
                                 &[("path", path.display().to_string())],
                             ))
-                            .size(theme::size::CAPTION)
+                            .size(theme::size::caption())
                             .color(widgets::pal(ui).text_dim),
                         );
                     }
@@ -250,17 +250,17 @@ fn panel(ui: &mut egui::Ui, title: &str, sections: &[Section], mouse: bool) {
             ui.vertical(|ui| {
                 ui.set_width(KEYS + GAP + ACTION);
                 ui.spacing_mut().item_spacing = Vec2::new(GAP, 6.0);
-                ui.spacing_mut().interact_size.y = 18.0;
+                ui.spacing_mut().interact_size.y = 18.0 + crate::ui::theme::grow();
                 ui.label(
                     RichText::new(title.to_uppercase())
-                        .font(theme::semibold(theme::size::SMALL))
+                        .font(theme::semibold(theme::size::small()))
                         .color(p.text_dim),
                 );
                 for (heading, rows) in sections {
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new(tr(heading))
-                            .font(theme::semibold(theme::size::DENSE))
+                            .font(theme::semibold(theme::size::dense()))
                             .color(p.text),
                     );
                     for (inputs, action) in *rows {
@@ -289,7 +289,7 @@ fn row(ui: &mut egui::Ui, inputs: &str, action: &str) {
                 ui.set_width(ACTION);
                 ui.add_space(1.0);
                 ui.add(
-                    egui::Label::new(RichText::new(action).size(theme::size::DENSE).color(text))
+                    egui::Label::new(RichText::new(action).size(theme::size::dense()).color(text))
                         .wrap(),
                 );
             },
@@ -319,9 +319,9 @@ fn input_text(inputs: &[&'static str], mouse: bool) -> String {
 fn keycap(ui: &mut egui::Ui, text: &str) {
     let latin = text.chars().all(|c| (c as u32) < 0x2E80);
     let font = if latin {
-        FontId::monospace(theme::size::CAPTION)
+        FontId::monospace(theme::size::caption())
     } else {
-        FontId::proportional(theme::size::SMALL)
+        FontId::proportional(theme::size::small())
     };
     let p = widgets::pal(ui);
     egui::Frame::new()

@@ -1839,6 +1839,8 @@ fn main() -> ExitCode {
         cli.paths.clone()
     };
     let mut cfg = Config::load();
+    // Reports made from the command line embed the fonts the settings choose.
+    ui::fonts::set_document_families(&cfg.chosen_families());
     cfg.diff = cfg.comparison_options();
     if core::rules::load_selected(&mut cfg) {
         if let Err(e) = cfg.save() {
@@ -2063,6 +2065,8 @@ fn main() -> ExitCode {
     let merge_digest = merge_result
         .as_ref()
         .map(|path| core::vcs::file_digest(path));
+    // The installed fonts, read while the window opens.
+    ui::system_fonts::warm();
     let result = eframe::run_native(
         "OxideMerge",
         options,

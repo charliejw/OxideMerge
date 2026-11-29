@@ -6042,7 +6042,7 @@ fn settings_pages_keep_independent_scroll_positions() {
     gui.settle();
     let compare_top = gui.widget(tr("opt.whitespace")).rect.top();
     gui.click(tr("opt.tab_general"));
-    let font_top = gui.widget(tr("opt.font_size")).rect.top();
+    let font_top = gui.widget(tr("opt.ui_font")).rect.top();
     gui.events
         .push(Event::PointerMoved(egui::pos2(320.0, 200.0)));
     gui.events.push(Event::MouseWheel {
@@ -6053,9 +6053,7 @@ fn settings_pages_keep_independent_scroll_positions() {
         modifiers: Modifiers::NONE,
     });
     gui.frames(12);
-    assert!(
-        !gui.shows(tr("opt.font_size")) || gui.widget(tr("opt.font_size")).rect.top() < font_top
-    );
+    assert!(!gui.shows(tr("opt.ui_font")) || gui.widget(tr("opt.ui_font")).rect.top() < font_top);
     gui.click(tr("opt.tab_compare"));
     assert_eq!(gui.widget(tr("opt.whitespace")).rect.top(), compare_top);
 }
@@ -7575,7 +7573,7 @@ fn meld_link_arrows_and_compact_pane_clicks_target_the_correct_change() {
         .rect;
     let row_h = gui
         .ctx
-        .fonts_mut(|f| f.row_height(&egui::FontId::monospace(config().font_size)))
+        .fonts_mut(|f| f.row_height(&egui::FontId::monospace(config().code_px())))
         + 2.0;
     // Left line 4 is directly below line 3, with no two-row insertion spacer.
     gui.click_at(Pos2::new(
@@ -9124,7 +9122,7 @@ fn clicked_bytes_take_typed_digits_and_text_and_save() {
     std::fs::write(&paths[1], [0x00, 0x11, 0x33]).unwrap();
     let mut gui = Gui::start("binary_typing", compare(&paths));
     let body = gui.widget(tr("help.binary_compare")).rect;
-    let font = egui::FontId::monospace(config().font_size);
+    let font = egui::FontId::monospace(config().code_px());
     let (char_w, row_h) = gui
         .ctx
         .fonts_mut(|f| (f.glyph_width(&font, '0'), f.row_height(&font) + 2.0));
@@ -10517,4 +10515,84 @@ fn theme_color_pickers_open_whole_inside_the_window() {
         heights[0] > 300.0 && (heights[0] - heights[1]).abs() < 1.0,
         "{heights:?}"
     );
+}
+
+/// Zoom In and Out change the code font by a point from the size in use, and Reset Zoom goes
+/// back to the desktop's size rather than a fixed one.
+#[test]
+fn zoom_changes_the_code_font_and_reset_follows_the_desktop() {
+    use crate::ui::system_fonts;
+    let mut gui = Gui::start("zoom_code_font", None);
+    let system = system_fonts::code().size;
+    gui.app.run(Cmd::ZoomIn, &gui.ctx);
+    assert_eq!(gui.app.cfg.code_font.size, system + 1.0);
+    assert_eq!(gui.app.cfg.code_px(), system_fonts::pt_to_px(system + 1.0));
+    gui.app.run(Cmd::ZoomOut, &gui.ctx);
+    gui.app.run(Cmd::ZoomOut, &gui.ctx);
+    assert_eq!(gui.app.cfg.code_font.size, system - 1.0);
+    // The interface keeps its size.
+    assert_eq!(gui.app.cfg.ui_font, crate::config::FontChoice::default());
+    gui.app.run(Cmd::ZoomReset, &gui.ctx);
+    assert_eq!(gui.app.cfg.code_font.size, 0.0);
+    assert_eq!(gui.app.cfg.code_px(), system_fonts::pt_to_px(system));
+    for _ in 0..100 {
+        gui.app.run(Cmd::ZoomIn, &gui.ctx);
+    }
+    assert_eq!(
+        gui.app.cfg.code_font.size,
+        *crate::config::FontChoice::SIZES.end()
+    );
+    assert!(!gui.ctx.options(|o| o.zoom_with_keyboard));
+}
+
+/// A bigger interface font makes the text styles and controls bigger, keeping the proportions
+/// of the type scale, while the code views keep their own size.
+#[test]
+fn the_interface_font_size_scales_text_and_controls() {
+    use crate::ui::system_fonts;
+    let mut gui = Gui::start("interface_font_size", None);
+    gui.settle();
+    let body = |gui: &Gui| gui.ctx.global_style().text_styles[&egui::TextStyle::Body].size;
+    let control_height = |gui: &Gui| gui.ctx.global_style().spacing.interact_size.y;
+    let (body_before, height_before) = (body(&gui), control_height(&gui));
+    let code_before = gui.app.cfg.code_px();
+    gui.app.cfg.ui_font.size = system_fonts::px_to_pt(21.0);
+    gui.settle();
+    assert!((body(&gui) - 21.0).abs() < 0.01, "{}", body(&gui));
+    let heading = gui.ctx.global_style().text_styles[&egui::TextStyle::Heading].size;
+    assert!((heading / body(&gui) - 20.0 / 14.0).abs() < 0.01);
+    assert!(control_height(&gui) >= height_before + 21.0 - body_before);
+    assert_eq!(gui.app.cfg.code_px(), code_before);
+    // Back to the desktop's size, controls are as before.
+    gui.app.cfg.ui_font.size = 0.0;
+    gui.settle();
+    assert_eq!(
+        (body(&gui), control_height(&gui)),
+        (body_before, height_before)
+    );
+    assert!(gui.errors().is_empty(), "{:?}", gui.errors());
+}
+
+/// A zoom while Options is open shows at once and is kept by OK, as Options' own settings are
+/// those shown and saved.
+#[test]
+fn zoom_while_options_are_open_is_kept() {
+    use crate::ui::system_fonts;
+    let mut gui = Gui::start("zoom_with_options", None);
+    gui.app.open_options(OptTab::General);
+    gui.settle();
+    let system = system_fonts::code().size;
+    gui.app.run(Cmd::ZoomIn, &gui.ctx);
+    let draft = |gui: &Gui| gui.app.options_dlg.as_ref().unwrap().cfg.code_font.size;
+    assert_eq!(draft(&gui), system + 1.0);
+    gui.click(tr("btn.ok"));
+    assert!(gui.app.options_dlg.is_none());
+    assert_eq!(gui.app.cfg.code_font.size, system + 1.0);
+    // Reset Zoom too.
+    gui.app.open_options(OptTab::General);
+    gui.settle();
+    gui.app.run(Cmd::ZoomReset, &gui.ctx);
+    assert_eq!(draft(&gui), 0.0);
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.code_font.size, 0.0);
 }

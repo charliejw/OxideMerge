@@ -75,7 +75,11 @@ pub fn title_bar(ui: &mut egui::Ui, title: &str, close: &mut bool) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 widgets::logo(ui, 18.0);
-                ui.label(RichText::new(title).size(theme::size::DENSE).color(p.text));
+                ui.label(
+                    RichText::new(title)
+                        .size(theme::size::dense())
+                        .color(p.text),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if close_button(ui).on_hover_text(tr("btn.close")).clicked() {
                         *close = true;
@@ -130,10 +134,10 @@ fn body(ui: &mut egui::Ui) {
     let mut title = egui::text::LayoutJob::default();
     let parts = [
         RichText::new(format!("OxideMerge {}  ", env!("CARGO_PKG_VERSION")))
-            .font(theme::semibold(theme::size::DISPLAY))
+            .font(theme::semibold(theme::size::display()))
             .color(p.text),
         RichText::new(format!("({})", trf("about.build", &[("date", shown)])))
-            .size(theme::size::SUBTITLE)
+            .size(theme::size::subtitle())
             .color(p.text_dim),
     ];
     for part in parts {
@@ -149,7 +153,7 @@ fn body(ui: &mut egui::Ui) {
     ui.add(
         egui::Label::new(
             RichText::new(tr("about.slogan"))
-                .size(theme::size::SUBTITLE)
+                .size(theme::size::subtitle())
                 .color(p.text_dim),
         )
         .wrap(),
@@ -181,7 +185,7 @@ fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add_space(12.0);
     ui.label(
         RichText::new(title)
-            .font(theme::semibold(theme::size::TITLE))
+            .font(theme::semibold(theme::size::title()))
             .color(color),
     );
     ui.add_space(1.0);
@@ -189,13 +193,22 @@ fn heading(ui: &mut egui::Ui, title: &str) {
 
 fn text(ui: &mut egui::Ui, line: &str) {
     let color = widgets::pal(ui).text;
-    ui.add(egui::Label::new(RichText::new(line).size(theme::size::CONTROL).color(color)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(line)
+                .size(theme::size::control())
+                .color(color),
+        )
+        .wrap(),
+    );
 }
 
 fn link(ui: &mut egui::Ui, label: &str, url: &str) {
     let color = ui.visuals().hyperlink_color;
     ui.hyperlink_to(
-        RichText::new(label).size(theme::size::CONTROL).color(color),
+        RichText::new(label)
+            .size(theme::size::control())
+            .color(color),
         url,
     );
 }

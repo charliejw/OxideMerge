@@ -47,6 +47,86 @@ impl TextLayout {
     }
 }
 
+/// A font chosen in Options: a family and a size in points, each following the desktop when
+/// unset.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Debug, Default)]
+#[serde(default)]
+pub struct FontChoice {
+    /// Font family ("" = the desktop's).
+    pub family: String,
+    /// Size in typographic points (0 = the desktop's).
+    pub size: f32,
+}
+
+impl FontChoice {
+    /// Smallest and largest sizes of the code font, in points.
+    pub const SIZES: std::ops::RangeInclusive<f32> = 6.0..=40.0;
+    /// Smallest and largest sizes of the interface font, in points: past 24 pt, menus and
+    /// dialogs no longer fit a window.
+    pub const UI_SIZES: std::ops::RangeInclusive<f32> = 6.0..=24.0;
+
+    /// The sizes the size picker of Options lists within `range`, in points, with `current`
+    /// among them.
+    pub fn size_choices(current: f32, range: &std::ops::RangeInclusive<f32>) -> Vec<f32> {
+        let mut sizes: Vec<f32> = [
+            6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0,
+            28.0, 32.0, 36.0, 40.0,
+        ]
+        .into_iter()
+        .filter(|s| range.contains(s))
+        .collect();
+        if range.contains(&current) && !sizes.iter().any(|s| (s - current).abs() < 0.05) {
+            sizes.push(current);
+            sizes.sort_by(f32::total_cmp);
+        }
+        sizes
+    }
+
+    /// Makes the font `step` points bigger or smaller than the size in use, within `range`.
+    pub fn step(
+        &mut self,
+        system: &crate::ui::system_fonts::SystemFont,
+        step: f32,
+        range: &std::ops::RangeInclusive<f32>,
+    ) {
+        let size = self.size_or(system) + step;
+        self.size = size.clamp(*range.start(), *range.end());
+    }
+
+    /// Whether [`Self::step`] by `step` would change the size.
+    pub fn can_step(
+        &self,
+        system: &crate::ui::system_fonts::SystemFont,
+        step: f32,
+        range: &std::ops::RangeInclusive<f32>,
+    ) -> bool {
+        let size = self.size_or(system);
+        if step < 0.0 {
+            size > *range.start()
+        } else {
+            size < *range.end()
+        }
+    }
+
+    /// The family to use: the chosen one, or `system`'s.
+    pub fn family_or<'a>(&'a self, system: &'a crate::ui::system_fonts::SystemFont) -> &'a str {
+        if self.family.is_empty() {
+            &system.family
+        } else {
+            &self.family
+        }
+    }
+
+    /// The size to use in points: the chosen one, or `system`'s.
+    pub fn size_or(&self, system: &crate::ui::system_fonts::SystemFont) -> f32 {
+        if self.size > 0.0 {
+            self.size
+        } else {
+            system.size
+        }
+    }
+}
+
 /// A tab of the previous session: what was compared, and how.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug, Default)]
 pub struct SessionTab {
@@ -295,7 +375,10 @@ pub struct Config {
     pub dark_colors: CustomTheme,
     /// Colors follow the KDE Plasma color scheme, and its light or dark appearance, instead.
     pub kde_colors: bool,
-    pub font_size: f32,
+    /// Font of menus, dialogs, lists and toolbars.
+    pub ui_font: FontChoice,
+    /// Font of the text, diff and binary views.
+    pub code_font: FontChoice,
     pub tab_size: usize,
     pub diff: DiffOptions,
     /// Compare rules file used by default ("" = none); `diff` holds its rules.
@@ -386,7 +469,8 @@ impl Default for Config {
             light_colors: CustomTheme::default(),
             dark_colors: CustomTheme::default(),
             kde_colors: false,
-            font_size: 14.0,
+            ui_font: FontChoice::default(),
+            code_font: FontChoice::default(),
             tab_size: 4,
             diff: DiffOptions::default(),
             rules: String::new(),
@@ -494,6 +578,41 @@ pub fn unreadable() -> Option<&'static Unreadable> {
 }
 
 impl Config {
+    /// The code font size in egui points: the chosen one, or the desktop's.
+    pub fn code_px(&self) -> f32 {
+        crate::ui::system_fonts::pt_to_px(
+            self.code_font
+                .size_or(crate::ui::system_fonts::code())
+                .clamp(*FontChoice::SIZES.start(), *FontChoice::SIZES.end()),
+        )
+    }
+
+    /// The interface font size in egui points: the chosen one, or the desktop's.
+    pub fn ui_px(&self) -> f32 {
+        crate::ui::system_fonts::pt_to_px(
+            self.ui_font
+                .size_or(crate::ui::system_fonts::ui())
+                .clamp(*FontChoice::UI_SIZES.start(), *FontChoice::UI_SIZES.end()),
+        )
+    }
+
+    /// The font families chosen in Options, each "" to follow the desktop.
+    pub fn chosen_families(&self) -> crate::ui::fonts::Families {
+        crate::ui::fonts::Families {
+            ui: self.ui_font.family.clone(),
+            code: self.code_font.family.clone(),
+        }
+    }
+
+    /// The font families to install: the chosen ones, or the desktop's.
+    pub fn font_families(&self) -> crate::ui::fonts::Families {
+        use crate::ui::system_fonts as sys;
+        crate::ui::fonts::Families {
+            ui: self.ui_font.family_or(sys::ui()).to_string(),
+            code: self.code_font.family_or(sys::code()).to_string(),
+        }
+    }
+
     /// Comparison settings with the trusted local converter configuration attached.
     pub fn comparison_options(&self) -> crate::core::diff::DiffOptions {
         let mut options = self.diff.clone();
@@ -548,10 +667,22 @@ impl Config {
             }
         }
         let has_theme = value.get("theme").is_some();
+        // Settings from before the interface and code fonts: a code size other than the
+        // default, in egui points, becomes the code font's size.
+        let old_font_size = value
+            .get("font_size")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|_| value.get("code_font").is_none())
+            .map(|px| px as f32)
+            .filter(|px| *px > 0.0 && (*px - crate::ui::system_fonts::CLASSIC_PX).abs() > 0.01);
         let mut cfg: Config = serde_json::from_value(value).ok()?;
         // Settings from before the theme choice existed: keep an explicit dark mode.
         if !has_theme && cfg.dark_mode {
             cfg.theme = ThemeMode::Dark;
+        }
+        if let Some(px) = old_font_size {
+            let pt = crate::ui::system_fonts::px_to_pt(px);
+            cfg.code_font.size = (pt * 10.0).round() / 10.0;
         }
         Some(cfg)
     }
@@ -805,10 +936,104 @@ mod tests {
         assert!(!plain.contains("light_colors") && !plain.contains("dark_colors"));
         // A color that can't be read loses only itself.
         let cfg = Config::parse(
-            r##"{"font_size": 18.0, "dark_colors": {"ui": {"surface": 3, "text": "#FFFFFF"}}}"##,
+            r##"{"tab_size": 3, "dark_colors": {"ui": {"surface": 3, "text": "#FFFFFF"}}}"##,
         )
         .unwrap();
-        assert_eq!(cfg.font_size, 18.0);
+        assert_eq!(cfg.tab_size, 3);
         assert_eq!(cfg.dark_colors.ui.len(), 1);
+    }
+
+    #[test]
+    fn an_old_code_size_becomes_the_code_font_size() {
+        use crate::ui::system_fonts::{pt_to_px, px_to_pt};
+        let cfg = Config::parse(r#"{"font_size": 18.0}"#).unwrap();
+        assert_eq!(cfg.code_font.size, (px_to_pt(18.0) * 10.0).round() / 10.0);
+        // The size stays as it was, to a tenth of a point.
+        let cfg = Config::parse(r#"{"font_size": 15.0}"#).unwrap();
+        assert!((cfg.code_px() - 15.0).abs() < 0.1, "{}", cfg.code_px());
+        assert!((cfg.code_px() - pt_to_px(cfg.code_font.size)).abs() < 1e-4);
+        assert_eq!(cfg.code_font.family, "");
+        // The old default follows the desktop, as a new setting would.
+        let cfg = Config::parse(r#"{"font_size": 14.0}"#).unwrap();
+        assert_eq!(cfg.code_font, FontChoice::default());
+        // A code font saved already wins.
+        let cfg =
+            Config::parse(r#"{"font_size": 20.0, "code_font": {"family": "Hack", "size": 0}}"#)
+                .unwrap();
+        assert_eq!(cfg.code_font.family, "Hack");
+        assert_eq!(cfg.code_font.size, 0.0);
+        // Fonts are written as a family and a size, and read back.
+        let cfg = Config {
+            ui_font: FontChoice {
+                family: "Inter".into(),
+                size: 11.0,
+            },
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains(r#""ui_font":{"family":"Inter","size":11.0}"#));
+        assert!(!json.contains("font_size"));
+        assert_eq!(Config::parse(&json).unwrap(), cfg);
+    }
+
+    #[test]
+    fn unset_fonts_follow_the_desktop() {
+        use crate::ui::system_fonts as sys;
+        let cfg = Config::default();
+        assert_eq!(cfg.ui_px(), sys::pt_to_px(sys::ui().size));
+        assert_eq!(cfg.code_px(), sys::pt_to_px(sys::code().size));
+        assert_eq!(cfg.font_families().ui, sys::ui().family);
+        let cfg = Config {
+            code_font: FontChoice {
+                size: 100.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(cfg.code_px(), sys::pt_to_px(*FontChoice::SIZES.end()));
+    }
+
+    #[test]
+    fn font_sizes_step_by_a_point_and_list_the_one_in_use() {
+        let system = crate::ui::system_fonts::code();
+        let code = FontChoice::SIZES;
+        let mut font = FontChoice::default();
+        font.step(system, 1.0, &code);
+        assert_eq!(font.size, system.size + 1.0);
+        font.size = *code.end();
+        assert!(!font.can_step(system, 1.0, &code) && font.can_step(system, -1.0, &code));
+        font.step(system, 1.0, &code);
+        assert_eq!(font.size, *code.end());
+        font.size = *code.start();
+        assert!(!font.can_step(system, -1.0, &code));
+        // An odd size, as an older version's converted one, is listed in order.
+        let sizes = FontChoice::size_choices(10.5, &code);
+        assert!(sizes.windows(2).all(|w| w[0] < w[1]));
+        assert!(sizes.contains(&10.5) && sizes.contains(&12.0));
+        assert_eq!(
+            FontChoice::size_choices(12.0, &code).len(),
+            FontChoice::size_choices(0.0, &code).len()
+        );
+        // The list starts at the smallest size allowed and ends at the largest.
+        assert_eq!(sizes.first(), Some(code.start()));
+        assert_eq!(sizes.last(), Some(code.end()));
+        let ui = FontChoice::UI_SIZES;
+        assert_eq!(FontChoice::size_choices(0.0, &ui).last(), Some(ui.end()));
+        // The interface font stops at its own, smaller largest size.
+        let mut font = FontChoice {
+            size: *ui.end(),
+            ..Default::default()
+        };
+        assert!(!font.can_step(system, 1.0, &ui));
+        font.step(system, 5.0, &ui);
+        assert_eq!(font.size, *ui.end());
+        let cfg = Config {
+            ui_font: FontChoice {
+                size: 40.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(cfg.ui_px(), crate::ui::system_fonts::pt_to_px(*ui.end()));
     }
 }

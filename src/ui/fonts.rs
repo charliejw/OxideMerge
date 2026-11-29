@@ -453,11 +453,67 @@ fn semibold_family(
     head.into_iter().chain(bold).chain(regular).collect()
 }
 
-/// Installs the UI, title and code fonts, then fallback fonts: a Han/kana font (preferring the
-/// UI language's script variant), a Hangul font and a symbol font when available.
+/// The families of the interface and code fonts to install, each "" for the built-in path
+/// lists alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Families {
+    pub ui: String,
+    pub code: String,
+}
+
+/// Light hinting, like the "slight" hinting desktops use by default: stems snap to the pixel
+/// grid vertically while the letters keep their shapes and widths.
+const LIGHT_HINTING: egui::epaint::text::HintingTarget =
+    egui::epaint::text::HintingTarget::Smooth(egui::epaint::text::SmoothHinting {
+        light: true,
+        symmetric_rendering: true,
+        preserve_linear_metrics: true,
+    });
+
+/// Loads the face of `family` nearest to `weight`; for a semibold or bold one, only a face at
+/// least semibold.
+fn load_family(
+    fonts: &mut FontDefinitions,
+    family: &str,
+    weight: u16,
+) -> Option<(String, Option<VMetrics>)> {
+    let face = crate::ui::system_fonts::face(family, weight)?;
+    if weight >= 600 && face.weight < 600 {
+        return None;
+    }
+    let metrics = vertical_metrics(&face.bytes, face.index);
+    Some((
+        insert(
+            fonts,
+            &face.path,
+            face.bytes,
+            face.index,
+            FontTweak::default(),
+        ),
+        metrics,
+    ))
+}
+
+/// [`setup_with`] the built-in path lists alone, as tests use them.
+#[cfg(test)]
 pub fn setup(ctx: &egui::Context, lang: &str) {
+    setup_with(ctx, lang, &Families::default());
+}
+
+/// Installs the UI, title and code fonts, then fallback fonts: a Han/kana font (preferring the
+/// UI language's script variant), a Hangul font and a symbol font when available. The UI and
+/// code fonts are those of `families` where installed, else the first of the path lists that
+/// is, else egui's own; the title font is the UI family's semibold, bold or regular face.
+pub fn setup_with(ctx: &egui::Context, lang: &str, families: &Families) {
+    ctx.set_fonts(definitions(lang, families));
+}
+
+/// The fonts [`setup_with`] installs.
+fn definitions(lang: &str, families: &Families) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let proportional = load_first(&mut fonts, UI_FONTS);
+    let chosen_ui = load_family(&mut fonts, &families.ui, 400);
+    let ui_found = chosen_ui.is_some();
+    let proportional = chosen_ui.or_else(|| load_first(&mut fonts, UI_FONTS));
     if let Some((name, _)) = &proportional {
         fonts
             .families
@@ -465,14 +521,22 @@ pub fn setup(ctx: &egui::Context, lang: &str) {
             .or_default()
             .insert(0, name.clone());
     }
-    if let Some((name, _)) = load_first(&mut fonts, MONO_FONTS) {
+    let mono =
+        load_family(&mut fonts, &families.code, 400).or_else(|| load_first(&mut fonts, MONO_FONTS));
+    if let Some((name, _)) = mono {
         fonts
             .families
             .entry(FontFamily::Monospace)
             .or_default()
             .insert(0, name);
     }
-    let semibold = load_first(&mut fonts, UI_SEMIBOLD_FONTS).map(|(name, _)| name);
+    let semibold = if ui_found {
+        load_family(&mut fonts, &families.ui, 600)
+            .or_else(|| load_family(&mut fonts, &families.ui, 700))
+    } else {
+        load_first(&mut fonts, UI_SEMIBOLD_FONTS)
+    }
+    .map(|(name, _)| name);
     // San Francisco and SF Mono share vertical metrics, so one shift fits both families.
     // Windows and Linux UI fonts already share a baseline with their CJK fallbacks.
     let primary_metrics = if cfg!(target_os = "macos") {
@@ -505,7 +569,10 @@ pub fn setup(ctx: &egui::Context, lang: &str) {
     fonts
         .families
         .insert(FontFamily::Name(crate::ui::theme::SEMIBOLD.into()), family);
-    ctx.set_fonts(fonts);
+    for data in fonts.font_data.values_mut() {
+        Arc::make_mut(data).tweak.hinting_target = LIGHT_HINTING;
+    }
+    fonts
 }
 
 /// Whether the font's licence lets a PDF embed it as a report does: a subset of its outlines,
@@ -524,25 +591,57 @@ fn embeddable(bytes: &[u8], index: u32) -> bool {
 /// The fonts a PDF report embeds: the code and UI fonts, then the fallbacks of [`fallbacks`] and
 /// fonts for Hebrew, Arabic and Thai, each only if it allows embedding, and last the fonts built
 /// into the program, so that every report has a font for Latin text even where none is
-/// installed. Read once per language.
+/// installed. The code and UI fonts are those of [`set_document_families`] where installed,
+/// else the first of the path lists. Read once per language and families.
 pub fn document_fonts(lang: &str) -> crate::core::pdf_report::Fonts {
     use crate::core::pdf_report::Fonts;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, Fonts>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<(String, Families), Fonts>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
-    if let Some(fonts) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(lang) {
+    let key = (lang.to_string(), document_families());
+    if let Some(fonts) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return fonts.clone();
     }
-    let fonts = load_document_fonts(lang);
+    let fonts = load_document_fonts(lang, &key.1);
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(lang.to_string(), fonts.clone());
+        .insert(key, fonts.clone());
     fonts
 }
 
-fn load_document_fonts(lang: &str) -> crate::core::pdf_report::Fonts {
+/// The families reports use, set by [`set_document_families`].
+static DOCUMENT_FAMILIES: std::sync::RwLock<Option<Families>> = std::sync::RwLock::new(None);
+
+/// Reports embed the code and UI fonts of `families` from now on, each "" for the desktop's.
+pub fn set_document_families(families: &Families) {
+    if let Ok(mut f) = DOCUMENT_FAMILIES.write() {
+        *f = Some(families.clone());
+    }
+}
+
+/// The families of [`set_document_families`], the desktop's where they are "" or unset.
+fn document_families() -> Families {
+    let chosen = DOCUMENT_FAMILIES
+        .read()
+        .ok()
+        .and_then(|f| f.clone())
+        .unwrap_or_default();
+    let or = |name: String, system: &crate::ui::system_fonts::SystemFont| {
+        if name.is_empty() {
+            system.family.clone()
+        } else {
+            name
+        }
+    };
+    Families {
+        ui: or(chosen.ui, crate::ui::system_fonts::ui()),
+        code: or(chosen.code, crate::ui::system_fonts::code()),
+    }
+}
+
+fn load_document_fonts(lang: &str, families: &Families) -> crate::core::pdf_report::Fonts {
     use crate::core::pdf_report::FontFile;
     let file = |bytes: Vec<u8>, index: u32| FontFile {
         data: Arc::new(bytes),
@@ -557,8 +656,20 @@ fn load_document_fonts(lang: &str) -> crate::core::pdf_report::Fonts {
             .iter()
             .find_map(|&path| Some((path.to_string(), read(path)?)))
     };
-    let mono = first(MONO_FONTS);
-    let sans = first(UI_FONTS);
+    // The face of a family, keyed like a path so that a fallback in the same file shares it.
+    let family = |name: &str| {
+        let face = crate::ui::system_fonts::face(name, 400)?;
+        embeddable(&face.bytes, face.index).then(|| {
+            let key = if face.index == 0 {
+                face.path
+            } else {
+                format!("{}#{}", face.path, face.index)
+            };
+            (key, file(face.bytes, face.index))
+        })
+    };
+    let mono = family(&families.code).or_else(|| first(MONO_FONTS));
+    let sans = family(&families.ui).or_else(|| first(UI_FONTS));
     let primaries: Vec<(String, FontFile)> = mono.iter().chain(&sans).cloned().collect();
     let mut seen = std::collections::HashSet::new();
     let mut rest: Vec<FontFile> = Vec::new();
@@ -709,6 +820,48 @@ mod tests {
             bytes(&chain(None, &rest, vec![font(8), font(9)])),
             [8, 2, 3, 9]
         );
+    }
+
+    /// An installed family named for the UI and code fonts comes first in both, ahead of the
+    /// path lists, and reports embed it too where its licence allows.
+    #[test]
+    fn chosen_families_come_first() {
+        let Some(family) = crate::ui::system_fonts::families().first().cloned() else {
+            return;
+        };
+        let face = crate::ui::system_fonts::face(&family.name, 400).expect("face");
+        let families = Families {
+            ui: family.name.clone(),
+            code: family.name.clone(),
+        };
+        let defs = definitions("en", &families);
+        for fam in [FontFamily::Proportional, FontFamily::Monospace] {
+            let first = &defs.families[&fam][0];
+            assert!(
+                first.contains(&face.path),
+                "{fam:?}: {first} is not {}",
+                face.path
+            );
+        }
+        // Every font is hinted lightly.
+        assert!(defs
+            .font_data
+            .values()
+            .all(|d| d.tweak.hinting_target == LIGHT_HINTING));
+        // A family that isn't installed leaves the path lists in charge.
+        let none = Families {
+            ui: "No Such Family Anywhere".into(),
+            code: "No Such Family Anywhere".into(),
+        };
+        assert_eq!(
+            definitions("en", &none).families[&FontFamily::Proportional],
+            definitions("en", &Families::default()).families[&FontFamily::Proportional]
+        );
+        let report = load_document_fonts("en", &families);
+        if embeddable(&face.bytes, face.index) {
+            assert_eq!((*report.mono[0].data).as_ref(), face.bytes.as_slice());
+            assert_eq!((*report.sans[0].data).as_ref(), face.bytes.as_slice());
+        }
     }
 
     #[test]

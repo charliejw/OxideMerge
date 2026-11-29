@@ -124,7 +124,7 @@ impl ThemeEditor {
                         .hint_text(tr("theme.name_hint"))
                         .desired_width(220.0)
                         // As tall as the Light and Dark choice on its row.
-                        .min_size(Vec2::new(0.0, widgets::SEGMENTED_HEIGHT))
+                        .min_size(Vec2::new(0.0, widgets::segmented_height()))
                         .align(egui::Align2::LEFT_CENTER),
                 )
                 .changed();
@@ -199,7 +199,7 @@ impl ThemeEditor {
                 &mut self.search,
                 tr("theme.search"),
                 180.0,
-                Some(widgets::SEGMENTED_HEIGHT),
+                Some(widgets::segmented_height()),
             );
         });
         self.color_list(ui, cfg);
@@ -336,7 +336,7 @@ impl ThemeEditor {
             ui.add_space(6.0);
             return;
         }
-        let mono = FontId::monospace(theme::size::DENSE);
+        let mono = FontId::monospace(theme::size::dense());
         let room = ui.available_height();
         let rows = |me: &mut Self, ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -716,7 +716,7 @@ fn theme_entry(
     loaded: bool,
 ) -> egui::Response {
     let p = pal(ui);
-    let font = FontId::proportional(theme::size::DENSE);
+    let font = FontId::proportional(theme::size::dense());
     let (swatch, gap, pad) = (14.0, 2.0, 8.0);
     let strip = swatches.len() as f32 * (swatch + gap);
     let galley = ui.painter().layout_no_wrap(name.to_string(), font, p.text);
@@ -974,7 +974,7 @@ type PreviewRow = (
 /// moved and conflicting lines, a missing line and a search hit, the code highlighted in the
 /// syntax colors of the dark or light appearance.
 fn preview(ui: &mut egui::Ui, c: &Colors, dark: bool) {
-    let font = FontId::monospace(theme::size::DENSE);
+    let font = FontId::monospace(theme::size::dense());
     let row = ui.fonts_mut(|f| f.row_height(&font)) + 4.0;
     let rows: [PreviewRow; 8] = [
         (

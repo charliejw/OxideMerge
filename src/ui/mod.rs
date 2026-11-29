@@ -17,6 +17,7 @@ pub mod palette;
 pub(crate) mod remote_folder;
 pub mod sync_dialog;
 pub mod syntax;
+pub mod system_fonts;
 pub mod text_view;
 pub mod theme;
 pub mod theme_editor;

@@ -7051,7 +7051,7 @@ impl TextView {
                 .painter()
                 .layout_no_wrap(
                     label.to_owned(),
-                    FontId::proportional(theme::size::DENSE),
+                    FontId::proportional(theme::size::dense()),
                     Color32::PLACEHOLDER,
                 )
                 .size()
@@ -7144,7 +7144,7 @@ impl TextView {
         };
         self.tab_size = cfg.tab_size;
         self.ensure_layout(0, cfg.tab_size);
-        let font = FontId::monospace(cfg.font_size);
+        let font = FontId::monospace(cfg.code_px());
         let row_h = ui.fonts_mut(|f| f.row_height(&font)) + theme::row_padding();
         let char_w = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
         self.page_rows = ((ui.available_height() / row_h) as usize)
@@ -7257,7 +7257,7 @@ impl TextView {
                             ui.painter().rect_filled(rect, 0.0, fill);
                             let fg = if hovered { c.ui.accent } else { c.ui.text_dim };
                             let label = trf("text.folded", &[("n", (hi - lo).to_string())]);
-                            let small = FontId::proportional((cfg.font_size - 1.0).max(10.0));
+                            let small = FontId::proportional((cfg.code_px() - 1.0).max(10.0));
                             ui.painter().text(
                                 pos2(rect.left() + gutter_w + 4.0, rect.center().y),
                                 Align2::LEFT_CENTER,
@@ -8158,7 +8158,7 @@ impl TextView {
         };
         self.ensure_inline(r);
         let n = self.n();
-        let font = FontId::monospace(cfg.font_size);
+        let font = FontId::monospace(cfg.code_px());
         let label_w = 70.0;
         let slot_h = (rect.height() - 6.0) / n as f32;
         let row = self.diff.rows[r];
@@ -8181,7 +8181,7 @@ impl TextView {
                 slot.left_top() + vec2(4.0, 1.0),
                 Align2::LEFT_TOP,
                 label,
-                FontId::proportional(cfg.font_size - 1.0),
+                FontId::proportional(cfg.code_px() - 1.0),
                 c.gutter_text,
             );
             let Some(l) = row.line(p) else { continue };
@@ -10079,7 +10079,7 @@ impl TextView {
             self.cell_window(ui);
             return;
         }
-        let line_height = cfg.font_size + 6.0;
+        let line_height = cfg.code_px() + 6.0;
         let heights: Vec<f32> = visible
             .iter()
             .map(|&i| {
@@ -11734,7 +11734,7 @@ impl TextView {
         }
 
         if self.table_mode && self.table_delim.is_some() {
-            self.page_rows = (ui.available_height() / (cfg.font_size + 14.0)).max(1.0) as usize;
+            self.page_rows = (ui.available_height() / (cfg.code_px() + 14.0)).max(1.0) as usize;
             self.handle_table_keys(ui);
             self.table_ui(ui, cfg, c);
             self.note_window(ui);
@@ -11756,7 +11756,7 @@ impl TextView {
         self.tab_size = cfg.tab_size;
         let full = ui.available_rect_before_wrap();
         let detail_h = if cfg.show_line_detail {
-            let row = ui.fonts_mut(|f| f.row_height(&FontId::monospace(cfg.font_size)));
+            let row = ui.fonts_mut(|f| f.row_height(&FontId::monospace(cfg.code_px())));
             (n as f32 * (2.0 * row + 6.0) + 6.0).min(full.height() / 2.0)
         } else {
             0.0
@@ -11781,7 +11781,7 @@ impl TextView {
         let pane_at = |x: f32| (((x - content_left) / pane_step).floor() as usize).min(n - 1);
         let body_top = avail.top() + header_h;
         let body_bottom = (avail.bottom() - footer_h - hbar_h).max(body_top + 20.0);
-        let font = FontId::monospace(cfg.font_size);
+        let font = FontId::monospace(cfg.code_px());
         let row_h = ui.fonts_mut(|f| f.row_height(&font)) + theme::row_padding();
         let char_w = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
         let body_h = body_bottom - body_top;
@@ -12562,7 +12562,7 @@ impl TextView {
                 let galley = ui.fonts_mut(|f| {
                     f.layout(
                         hint.clone(),
-                        FontId::proportional(theme::size::CONTROL),
+                        FontId::proportional(theme::size::control()),
                         c.ui.text_dim,
                         (text_rect.width() - 24.0).max(40.0),
                     )
@@ -12610,7 +12610,7 @@ impl TextView {
                 }
                 let fg = if hovered { c.ui.accent } else { c.ui.text_dim };
                 let label = trf("text.folded", &[("n", (e - s).to_string())]);
-                let small = FontId::proportional((cfg.font_size - 1.0).max(10.0));
+                let small = FontId::proportional((cfg.code_px() - 1.0).max(10.0));
                 let galley = ui.fonts_mut(|f| f.layout_no_wrap(label, small, fg));
                 let icon = row_h - 6.0;
                 let w = icon + 6.0 + galley.size().x;

@@ -265,7 +265,7 @@ pub fn icon_button_enabled(ui: &mut Ui, enabled: bool, icon: Icon, tip: &str) ->
         Some(icon),
         "",
         tip,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         Vec2::new(30.0, 28.0),
         Look::Ghost,
         enabled,
@@ -281,7 +281,7 @@ pub fn icon_button_hint(ui: &mut Ui, icon: Icon, tip: &str, hint: &str) -> Respo
         Some(icon),
         "",
         tip,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         Vec2::new(30.0, 28.0),
         Look::Ghost,
         true,
@@ -305,7 +305,7 @@ pub fn ghost_button_named(ui: &mut Ui, label: &str, name: &str) -> Response {
         None,
         label,
         name,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         Vec2::new(0.0, 28.0),
         Look::Ghost,
         true,
@@ -319,7 +319,7 @@ pub fn ghost_icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
         Some(icon),
         label,
         label,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         Vec2::new(0.0, 28.0),
         Look::Ghost,
         true,
@@ -341,7 +341,7 @@ pub fn bar_button(
         icon,
         label,
         label,
-        FontId::proportional(theme::size::DENSE),
+        FontId::proportional(theme::size::dense()),
         size,
         look,
         enabled,
@@ -355,7 +355,7 @@ pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
         None,
         label,
         label,
-        theme::semibold(theme::size::BODY),
+        theme::semibold(theme::size::body()),
         Vec2::new(96.0, 32.0),
         Look::Primary,
         true,
@@ -369,7 +369,7 @@ pub fn secondary_button(ui: &mut Ui, label: &str) -> Response {
         None,
         label,
         label,
-        FontId::proportional(theme::size::BODY),
+        FontId::proportional(theme::size::body()),
         Vec2::new(88.0, 32.0),
         Look::Secondary,
         true,
@@ -400,7 +400,7 @@ pub fn toggle_icon_button(
         icon,
         label,
         name,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         Vec2::new(30.0, 28.0),
         Look::Toggle(*on),
         true,
@@ -413,7 +413,9 @@ pub fn toggle_icon_button(
 }
 
 /// The height of a [`segmented`] control, which fields beside one take too so their edges line up.
-pub const SEGMENTED_HEIGHT: f32 = 28.0;
+pub fn segmented_height() -> f32 {
+    28.0 + crate::ui::theme::grow()
+}
 
 /// Pill-shaped group of mutually exclusive options.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
@@ -444,8 +446,8 @@ pub fn segmented_tips<T: PartialEq + Copy>(
                         None,
                         label,
                         label,
-                        FontId::proportional(theme::size::DENSE),
-                        Vec2::new(0.0, SEGMENTED_HEIGHT - 2.0 * f32::from(theme::space::XXS)),
+                        FontId::proportional(theme::size::dense()),
+                        Vec2::new(0.0, segmented_height() - 2.0 * f32::from(theme::space::XXS)),
                         Look::Segment(sel),
                         true,
                     );
@@ -498,7 +500,7 @@ pub fn layout_choice(ui: &mut Ui, layout: &mut crate::config::TextLayout) -> boo
                 Some(icon),
                 "",
                 name,
-                FontId::proportional(theme::size::DENSE),
+                FontId::proportional(theme::size::dense()),
                 Vec2::new(0.0, 24.0),
                 Look::Segment(sel),
                 enabled,
@@ -523,7 +525,8 @@ pub fn layout_choice(ui: &mut Ui, layout: &mut crate::config::TextLayout) -> boo
 /// an icon, `hint`, and the shortcut `keys` at the right end. Named `label` for accessibility.
 pub fn search_button(ui: &mut Ui, width: f32, hint: &str, keys: &str, label: &str) -> Response {
     let p = pal(ui);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(width, 26.0 + theme::grow()), Sense::click());
     let hovered = resp.hovered();
     let painter = ui.painter();
     painter.rect(
@@ -548,13 +551,13 @@ pub fn search_button(ui: &mut Ui, width: f32, hint: &str, keys: &str, label: &st
         egui::pos2(rect.left() + 30.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         hint,
-        FontId::proportional(theme::size::SMALL),
+        FontId::proportional(theme::size::small()),
         p.text_dim,
     );
     if !keys.is_empty() {
         let galley = painter.layout_no_wrap(
             key_text(keys),
-            FontId::proportional(theme::size::CAPTION),
+            FontId::proportional(theme::size::caption()),
             p.text_dim,
         );
         let key = Rect::from_min_size(
@@ -642,7 +645,7 @@ pub fn tool_group<R>(ui: &mut Ui, caption: Option<&str>, add: impl FnOnce(&mut U
     if let Some(caption) = caption {
         ui.label(
             egui::RichText::new(caption)
-                .size(theme::size::CAPTION)
+                .size(theme::size::caption())
                 .color(p.text_dim),
         );
     }
@@ -688,7 +691,7 @@ pub fn chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> Response {
                 egui::Label::new(
                     egui::RichText::new(text)
                         .color(fg)
-                        .font(theme::semibold(theme::size::SMALL)),
+                        .font(theme::semibold(theme::size::small())),
                 )
                 .selectable(false),
             );
@@ -713,16 +716,16 @@ pub fn chip_button(
     };
     let label_g = ui.painter().layout_no_wrap(
         caption,
-        FontId::proportional(theme::size::SMALL),
+        FontId::proportional(theme::size::small()),
         p.text_dim,
     );
     let value_g = ui.painter().layout_no_wrap(
         value.to_string(),
-        theme::semibold(theme::size::SMALL),
+        theme::semibold(theme::size::small()),
         p.text,
     );
     let w = 8.0 + 14.0 + 5.0 + label_g.size().x + value_g.size().x.min(260.0) + 4.0 + 10.0 + 8.0;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0 + theme::grow()), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{label} {value}")));
     if ui.is_rect_visible(rect) {
         let fill = if resp.is_pointer_button_down_on() {
@@ -902,9 +905,9 @@ pub fn pane_header(ui: &mut Ui, rect: Rect, h: &PaneHeader, controls: impl FnOnc
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let mut job = LayoutJob::default();
                         let name_font = if h.active {
-                            theme::semibold(theme::size::CONTROL)
+                            theme::semibold(theme::size::control())
                         } else {
-                            FontId::proportional(theme::size::CONTROL)
+                            FontId::proportional(theme::size::control())
                         };
                         let format = |font_id, color| TextFormat {
                             font_id,
@@ -913,11 +916,11 @@ pub fn pane_header(ui: &mut Ui, rect: Rect, h: &PaneHeader, controls: impl FnOnc
                         };
                         job.append(h.name, 0.0, format(name_font, p.text));
                         if h.modified {
-                            let font = FontId::proportional(theme::size::CAPTION);
+                            let font = FontId::proportional(theme::size::caption());
                             job.append("  ●", 0.0, format(font, p.warning));
                         }
                         if !h.dir.is_empty() {
-                            let font = FontId::proportional(theme::size::SMALL);
+                            let font = FontId::proportional(theme::size::small());
                             job.append(&format!("   {}", h.dir), 0.0, format(font, p.text_dim));
                         }
                         ui.add(egui::Label::new(job).truncate().selectable(false))
@@ -990,7 +993,9 @@ pub fn drawer<T: PartialEq + Copy>(
             match tabs {
                 [] => return,
                 [(_, title)] => {
-                    ui.label(egui::RichText::new(*title).font(theme::semibold(theme::size::BODY)));
+                    ui.label(
+                        egui::RichText::new(*title).font(theme::semibold(theme::size::body())),
+                    );
                 }
                 _ => {
                     segmented(ui, tab, tabs);
@@ -1239,8 +1244,10 @@ pub fn logo(ui: &mut Ui, size: f32) -> Response {
 /// Full-width sidebar navigation entry.
 pub fn nav_item(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> Response {
     let p = pal(ui);
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 34.0 + theme::grow()),
+        Sense::click(),
+    );
     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
     let fill = if selected {
         p.accent_soft
@@ -1263,9 +1270,9 @@ pub fn nav_item(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> Respons
         fg,
     );
     let font = if selected {
-        theme::semibold(theme::size::CONTROL)
+        theme::semibold(theme::size::control())
     } else {
-        FontId::proportional(theme::size::CONTROL)
+        FontId::proportional(theme::size::control())
     };
     ui.painter().text(
         egui::pos2(rect.left() + 38.0, rect.center().y),
@@ -1282,7 +1289,7 @@ pub fn nav_item(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> Respons
 pub fn dialog_title(ui: &mut Ui, title: &str) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).font(theme::semibold(theme::size::TITLE)));
+        ui.label(egui::RichText::new(title).font(theme::semibold(theme::size::title())));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close = icon_button(
                 ui,
@@ -1312,7 +1319,7 @@ pub fn caption(ui: &mut Ui, text: &str) {
     let p = pal(ui);
     ui.label(
         egui::RichText::new(text)
-            .font(theme::semibold(theme::size::SMALL))
+            .font(theme::semibold(theme::size::small()))
             .color(p.text_dim),
     );
 }
@@ -1373,7 +1380,9 @@ pub fn menu<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 // over its groups.
 
 /// Height of one row of a pick list.
-pub const PICK_ROW_HEIGHT: f32 = 28.0;
+pub fn pick_row_height() -> f32 {
+    28.0 + crate::ui::theme::grow()
+}
 /// Room at the left of a pick list's rows for a check mark or an icon.
 const PICK_GUTTER: f32 = 28.0;
 /// Room at the right of a row for a switch.
@@ -1393,7 +1402,7 @@ pub fn pick_width<'a>(
     min: f32,
     max: f32,
 ) -> f32 {
-    let font = FontId::proportional(theme::size::CONTROL);
+    let font = FontId::proportional(theme::size::control());
     let longest = labels
         .into_iter()
         .map(|l| {
@@ -1418,12 +1427,15 @@ pub fn pick_list<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> 
 /// A small caption over a group of a pick list's rows.
 pub fn pick_caption(ui: &mut Ui, text: &str) {
     let p = pal(ui);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 22.0 + theme::grow()),
+        Sense::hover(),
+    );
     ui.painter().text(
         egui::pos2(rect.left() + 10.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         text,
-        FontId::proportional(theme::size::CAPTION),
+        FontId::proportional(theme::size::caption()),
         p.text_dim,
     );
 }
@@ -1450,7 +1462,7 @@ fn pick_row_base(
 ) -> (Rect, Response) {
     let p = pal(ui);
     let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), PICK_ROW_HEIGHT),
+        Vec2::new(ui.available_width(), pick_row_height()),
         Sense::click(),
     );
     resp.widget_info(|| info(ui.is_enabled()));
@@ -1507,9 +1519,9 @@ pub fn pick_row(ui: &mut Ui, on: bool, icon: Option<Icon>, label: &str, mono: bo
     let info = |enabled| WidgetInfo::selected(Role::CheckBox, enabled, on, label);
     let (rect, resp) = pick_row_base(ui, on, icon, info);
     let font = if mono {
-        FontId::monospace(theme::size::SMALL)
+        FontId::monospace(theme::size::small())
     } else {
-        FontId::proportional(theme::size::CONTROL)
+        FontId::proportional(theme::size::control())
     };
     pick_label(ui, rect, label, font, p.text, 10.0);
     resp
@@ -1526,7 +1538,7 @@ pub fn pick_switch(ui: &mut Ui, on: bool, icon: Icon, label: &str) -> Response {
         ui,
         rect,
         label,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         p.text,
         PICK_SWITCH,
     );
@@ -1557,7 +1569,7 @@ pub fn pick_action(ui: &mut Ui, icon: Icon, label: &str) -> Response {
         ui,
         rect,
         label,
-        FontId::proportional(theme::size::CONTROL),
+        FontId::proportional(theme::size::control()),
         p.text,
         10.0,
     );

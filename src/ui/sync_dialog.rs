@@ -456,7 +456,7 @@ impl SyncDialog {
                         };
                         ui.label(
                             RichText::new(tr(key))
-                                .size(theme::size::DENSE)
+                                .size(theme::size::dense())
                                 .color(pal.text_dim),
                         );
                     } else if let Some(o) = next {
@@ -464,7 +464,7 @@ impl SyncDialog {
                             egui::Label::new(
                                 RichText::new(format!("{}  {}", tr(o.action.key()), o.path))
                                     .monospace()
-                                    .size(theme::size::DENSE)
+                                    .size(theme::size::dense())
                                     .color(pal.text_dim),
                             )
                             .truncate(),
@@ -501,7 +501,7 @@ impl SyncDialog {
             if let Some(m) = &self.message {
                 ui.label(
                     RichText::new(m)
-                        .size(theme::size::SMALL)
+                        .size(theme::size::small())
                         .color(pal.text_dim),
                 );
             }
@@ -552,7 +552,7 @@ impl SyncDialog {
                         egui::Label::new(
                             RichText::new(name)
                                 .monospace()
-                                .size(theme::size::SMALL)
+                                .size(theme::size::small())
                                 .color(pal.text_dim),
                         )
                         .truncate(),
@@ -636,7 +636,7 @@ impl SyncDialog {
                         ("bytes", fmt_size(Some(e.bytes))),
                     ],
                 ))
-                .size(theme::size::DENSE)
+                .size(theme::size::dense())
                 .color(pal.text),
             );
             if e.renames > 0 {
@@ -645,7 +645,7 @@ impl SyncDialog {
                         "folder_sync.summary_renames",
                         &[("n", e.renames.to_string())],
                     ))
-                    .size(theme::size::SMALL)
+                    .size(theme::size::small())
                     .color(pal.text_dim),
                 );
             }
@@ -711,7 +711,7 @@ impl SyncDialog {
             ui.spacing_mut().item_spacing.y = 1.0;
             // As tall as the paths, which follow the size of the text style they are in.
             let row_height =
-                ROW_HEIGHT.max(ui.text_style_height(&egui::TextStyle::Monospace) + 8.0);
+                row_height().max(ui.text_style_height(&egui::TextStyle::Monospace) + 8.0);
             egui::ScrollArea::vertical()
                 .max_height(280.0)
                 .auto_shrink([false, true])
@@ -776,7 +776,7 @@ impl SyncDialog {
             ui,
             cut,
             BADGE_WIDTH - 2.0 * BADGE_PADDING,
-            theme::semibold(theme::size::SMALL),
+            theme::semibold(theme::size::small()),
         );
         let badge_size = badge.size() + vec2(2.0 * BADGE_PADDING, 4.0);
         let badge_rect =
@@ -790,7 +790,7 @@ impl SyncDialog {
             egui::pos2(size_right, mid),
             egui::Align2::RIGHT_CENTER,
             size,
-            egui::FontId::proportional(theme::size::SMALL),
+            egui::FontId::proportional(theme::size::small()),
             pal.text_dim,
         );
         let path_left = size_right + theme::space::LG as f32;
@@ -853,7 +853,7 @@ impl SyncDialog {
                         ] {
                             ui.label(
                                 RichText::new(trf(key, &[("side", self.names[side].clone())]))
-                                    .size(theme::size::SMALL)
+                                    .size(theme::size::small())
                                     .color(pal.text_dim),
                             );
                             ui.label(describe(found));
@@ -865,7 +865,9 @@ impl SyncDialog {
 }
 
 /// Least height of one operation in the preview's list.
-const ROW_HEIGHT: f32 = 26.0;
+fn row_height() -> f32 {
+    26.0 + crate::ui::theme::grow()
+}
 /// Room for the badge naming what an operation does, and for how much it copies.
 const BADGE_WIDTH: f32 = 124.0;
 const BADGE_PADDING: f32 = 8.0;
@@ -873,7 +875,7 @@ const SIZE_WIDTH: f32 = 68.0;
 
 /// The dialog's name, where its title has no close button.
 fn title(ui: &mut Ui) {
-    let font = theme::semibold(theme::size::TITLE);
+    let font = theme::semibold(theme::size::title());
     ui.label(RichText::new(tr("folder_sync.title")).font(font));
     ui.add_space(6.0);
 }
@@ -905,7 +907,7 @@ fn note(ui: &mut Ui, icon: Icon, color: Color32, add: impl FnOnce(&mut Ui)) {
 /// One of a strip of choices, rounded, `height` tall; dimmed and out of reach when it is
 /// not `enabled`.
 fn pill(ui: &mut Ui, enabled: bool, selected: bool, label: &str, height: f32) -> egui::Response {
-    let text = RichText::new(label).size(theme::size::DENSE);
+    let text = RichText::new(label).size(theme::size::dense());
     ui.add_enabled(
         enabled,
         egui::Button::selectable(selected, text)
@@ -920,7 +922,7 @@ const DOT: f32 = 7.0;
 /// A filter pill, 24 tall, whose label follows a dot in the color of what it filters. The dot
 /// is painted in room left before the text, so the pill is named by its label alone.
 fn dot_pill(ui: &mut Ui, selected: bool, dot: Color32, label: &str) -> egui::Response {
-    let font = egui::FontId::proportional(theme::size::DENSE);
+    let font = egui::FontId::proportional(theme::size::dense());
     let mut job = egui::text::LayoutJob::default();
     // No color of its own, so the button colors it as selected, hovered or disabled.
     job.append(

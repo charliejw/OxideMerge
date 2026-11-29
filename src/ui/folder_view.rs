@@ -2498,11 +2498,11 @@ impl FolderView {
                 let pal = widgets::pal(ui);
                 ui.label(
                     egui::RichText::new(tr("peek.hint"))
-                        .size(theme::size::SMALL)
+                        .size(theme::size::small())
                         .color(pal.text_dim),
                 );
                 ui.separator();
-                let font = FontId::monospace(theme::size::SMALL);
+                let font = FontId::monospace(theme::size::small());
                 let row_h = ui.fonts_mut(|f| f.row_height(&font));
                 ui.spacing_mut().item_spacing.y = 0.0;
                 egui::ScrollArea::both()
@@ -3758,7 +3758,7 @@ impl FolderView {
                         // The key that applies what is typed is named at the field's end.
                         let field = ui.add(
                             egui::TextEdit::singleline(edit)
-                                .font(FontId::monospace(theme::size::SMALL))
+                                .font(FontId::monospace(theme::size::small()))
                                 .margin(Margin {
                                     left: 8,
                                     right: 48,
@@ -3771,7 +3771,7 @@ impl FolderView {
                             field.rect.right_center() - vec2(8.0, 0.0),
                             egui::Align2::RIGHT_CENTER,
                             widgets::key_text("Enter"),
-                            FontId::proportional(theme::size::CAPTION),
+                            FontId::proportional(theme::size::caption()),
                             widgets::pal(ui).text_dim,
                         );
                         if opened {
@@ -3852,7 +3852,7 @@ impl FolderView {
                             ui.add(
                                 egui::Label::new(
                                     egui::RichText::new(&self.display_roots[s])
-                                        .size(theme::size::DENSE),
+                                        .size(theme::size::dense()),
                                 )
                                 .truncate(),
                             )
@@ -3897,7 +3897,7 @@ impl FolderView {
                         };
                         ui.label(
                             egui::RichText::new(text)
-                                .size(theme::size::SMALL)
+                                .size(theme::size::small())
                                 .color(pal.text_dim),
                         );
                         ui.add(
@@ -3926,7 +3926,7 @@ impl FolderView {
                     ui.horizontal(|ui| {
                         ui.label(
                             egui::RichText::new(tr("msg.folder_merge_applying"))
-                                .size(theme::size::SMALL)
+                                .size(theme::size::small())
                                 .color(pal.text_dim),
                         );
                         ui.add(
@@ -4031,7 +4031,7 @@ impl FolderView {
                 let query = self.search.trim().to_string();
                 ui.label(
                     egui::RichText::new(trf("folder.no_match", &[("text", query)]))
-                        .font(theme::semibold(theme::size::SUBTITLE)),
+                        .font(theme::semibold(theme::size::subtitle())),
                 );
                 ui.add_space(12.0);
                 if widgets::secondary_button(ui, tr("btn.clear_search")).clicked() {
@@ -4060,7 +4060,7 @@ impl FolderView {
                 } else {
                     tr("folder.empty_none")
                 })
-                .font(theme::semibold(theme::size::SUBTITLE)),
+                .font(theme::semibold(theme::size::subtitle())),
             );
             if !hidden && !default_filter {
                 ui.add_space(2.0);
@@ -4642,7 +4642,7 @@ impl FolderView {
                         let sorted = sort.0 == *col;
                         let color = if sorted { pal.text } else { pal.text_dim };
                         let text = egui::RichText::new(label.as_str())
-                            .font(theme::semibold(theme::size::SMALL))
+                            .font(theme::semibold(theme::size::small()))
                             .color(color);
                         let response = ui.add(egui::Button::new(text).frame(false));
                         if sorted {
@@ -4747,7 +4747,7 @@ impl FolderView {
                             .then(|| tr("kind.binary"));
                         let r = ui.add(
                             egui::Label::new(
-                                txt(label).font(FontId::proportional(theme::size::CONTROL)),
+                                txt(label).font(FontId::proportional(theme::size::control())),
                             )
                             .selectable(false)
                             .truncate(),
@@ -4755,7 +4755,7 @@ impl FolderView {
                         if let Some(d) = detail {
                             ui.label(
                                 txt(format!("· {d}"))
-                                    .size(theme::size::SMALL)
+                                    .size(theme::size::small())
                                     .color(pal.text_dim),
                             );
                         }
@@ -4770,7 +4770,7 @@ impl FolderView {
                         if let Some(s) = newer_side(it, n, tolerance) {
                             ui.label(
                                 txt(trf("folder.newer", &[("side", side_name(s, n).into())]))
-                                    .size(theme::size::SMALL)
+                                    .size(theme::size::small())
                                     .color(side_cols[s]),
                             );
                         }

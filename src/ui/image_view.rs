@@ -653,7 +653,7 @@ impl ImageView {
                                     ui.add(
                                         egui::Label::new(egui::RichText::new(name).font(
                                             crate::ui::theme::semibold(
-                                                crate::ui::theme::size::CONTROL,
+                                                crate::ui::theme::size::control(),
                                             ),
                                         ))
                                         .truncate(),
@@ -671,8 +671,9 @@ impl ImageView {
                             _ => tr("img.difference"),
                         };
                         ui.label(
-                            egui::RichText::new(title)
-                                .font(crate::ui::theme::semibold(crate::ui::theme::size::CONTROL)),
+                            egui::RichText::new(title).font(crate::ui::theme::semibold(
+                                crate::ui::theme::size::control(),
+                            )),
                         );
                         widgets::chip(ui, &dims.join(" / "), pal.text_dim, pal.control);
                         if mode == ImgMode::Blink {
