@@ -1,0 +1,995 @@
+//! The theme editor: a window to change the colors of the light and dark appearances, seen at
+//! once in the whole application and in a sample compare, and to export and import them as
+//! theme files (see [`crate::ui::theme_file`]).
+
+use crate::config::{Config, ThemeMode};
+use crate::i18n::{tr, trf};
+use crate::ui::theme::{self, Colors};
+use crate::ui::theme_file::{
+    self, CustomTheme, Format, Imported, Overrides, Section, DIFF_KEYS, SYNTAX_KEYS, UI_KEYS,
+};
+use crate::ui::theme_folder;
+use crate::ui::theme_import;
+use crate::ui::widgets::{self, pal, Icon};
+use egui::{Color32, FontId, Rect, RichText, Sense, Vec2};
+use std::collections::HashMap;
+
+/// The editor's state while it is open.
+pub struct ThemeEditor {
+    /// Whether the dark appearance is edited, rather than the light one.
+    dark: bool,
+    /// The colors and the choices of theme when the editor opened, put back by Cancel.
+    original: Original,
+    section: Section,
+    search: String,
+    /// Hex fields being typed in, by `section.key`, until they lose the focus.
+    typing: HashMap<String, String>,
+    /// The outcome of the last import or export, and whether it is an error.
+    message: Option<(bool, String)>,
+    /// The theme files of the themes folder, listed when the editor opens, when the list of
+    /// themes is opened and after an export.
+    folder: Vec<theme_folder::Entry>,
+}
+
+/// What Cancel puts back: the colors of the settings, the theme mode, and whether the KDE
+/// Plasma colors are used.
+#[derive(Clone)]
+struct Original {
+    light: CustomTheme,
+    dark: CustomTheme,
+    mode: ThemeMode,
+    kde: bool,
+}
+
+impl Original {
+    fn of(cfg: &Config) -> Original {
+        Original {
+            light: cfg.light_colors.clone(),
+            dark: cfg.dark_colors.clone(),
+            mode: cfg.theme,
+            kde: cfg.kde_colors,
+        }
+    }
+
+    fn put_back(&self, cfg: &mut Config) {
+        cfg.light_colors = self.light.clone();
+        cfg.dark_colors = self.dark.clone();
+        cfg.theme = self.mode;
+        cfg.kde_colors = self.kde;
+    }
+}
+
+impl ThemeEditor {
+    /// Opens the editor on the appearance in use.
+    pub fn new(cfg: &Config) -> Self {
+        ThemeEditor {
+            dark: cfg.dark_mode,
+            original: Original::of(cfg),
+            section: Section::Ui,
+            search: String::new(),
+            typing: HashMap::new(),
+            message: None,
+            folder: folder_themes(),
+        }
+    }
+
+    /// Shows the editor, which changes the colors in `cfg` as they are edited, so the whole
+    /// application shows them at once. Returns whether it stays open.
+    pub fn show(&mut self, ctx: &egui::Context, cfg: &mut Config) -> bool {
+        let mut open = true;
+        let mut done = false;
+        egui::Window::new(tr("theme.editor"))
+            .id(egui::Id::unique("theme_editor"))
+            .open(&mut open)
+            .default_width(560.0)
+            .max_width(640.0)
+            .default_height(640.0)
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                done = self.contents(ui, cfg);
+            });
+        if !open {
+            // Closing the window keeps the colors, as Done does.
+            done = true;
+        }
+        !done
+    }
+
+    /// The editor follows the appearance in use, so every change is seen at once. While the KDE
+    /// Plasma colors are used their scheme decides the appearance, and the editor keeps the one
+    /// chosen in it.
+    fn follow_appearance(&mut self, cfg: &Config) {
+        if !cfg.kde_colors {
+            self.dark = cfg.dark_mode;
+        }
+    }
+
+    /// Edits the dark or light appearance, switching the application to it unless the KDE
+    /// Plasma scheme decides the appearance, as switching then would change nothing shown.
+    fn choose_appearance(&mut self, cfg: &mut Config, dark: bool) {
+        if !cfg.kde_colors {
+            show_appearance(cfg, dark);
+        }
+        self.dark = dark;
+        self.typing.clear();
+    }
+
+    fn contents(&mut self, ui: &mut egui::Ui, cfg: &mut Config) -> bool {
+        let mut done = false;
+        self.follow_appearance(cfg);
+        // The theme's name and the appearance edited, on one row: a theme is both appearances
+        // under one name.
+        ui.horizontal(|ui| {
+            ui.label(tr("theme.name"));
+            let dark = self.dark;
+            let theme = edited(cfg, dark);
+            let changed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut theme.name)
+                        .hint_text(tr("theme.name_hint"))
+                        .desired_width(220.0),
+                )
+                .changed();
+            if changed {
+                let name = theme.name.clone();
+                edited(cfg, !dark).name = name;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut dark = self.dark;
+                widgets::segmented(
+                    ui,
+                    &mut dark,
+                    &[(true, tr("theme.dark")), (false, tr("theme.light"))],
+                );
+                ui.label(tr("theme.appearance"));
+                if dark != self.dark {
+                    self.choose_appearance(cfg, dark);
+                }
+            });
+        });
+        let dark = self.dark;
+        if cfg.kde_colors {
+            note(ui, Icon::Warning, tr("theme.kde_note"), pal(ui).warning);
+        }
+        if cfg.high_contrast || cfg.color_blind_colors {
+            note(
+                ui,
+                Icon::Warning,
+                tr("theme.accessibility_note"),
+                pal(ui).warning,
+            );
+        }
+        ui.add_space(4.0);
+        preview(ui, &theme::colors(dark), dark);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let before = self.section;
+            // Each section says how many of its colors are set, so changes are found again.
+            let theme = edited(cfg, dark);
+            let labels = [
+                (Section::Ui, tr("theme.section_ui")),
+                (Section::Diff, tr("theme.section_diff")),
+                (Section::Syntax, tr("theme.section_syntax")),
+            ]
+            .map(|(s, name)| (s, section_label(name, theme.colors(s).len())));
+            let options = labels.each_ref().map(|(s, l)| (*s, l.as_str()));
+            widgets::segmented(ui, &mut self.section, &options);
+            if self.section != before {
+                self.typing.clear();
+            }
+            widgets::search_edit(ui, &mut self.search, tr("theme.search"), 180.0);
+        });
+        self.color_list(ui, cfg);
+        if let Some((error, text)) = &self.message {
+            let p = pal(ui);
+            let (icon, color) = if *error {
+                (Icon::Warning, p.danger)
+            } else {
+                (Icon::Check, p.success)
+            };
+            note(ui, icon, text, color);
+        }
+        // Files and resets on a row of their own, above the buttons that close the editor.
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            // The ready-made themes, then the theme files of the themes folder.
+            let mut chosen = None;
+            let loaded = edited(cfg, self.dark).name.clone();
+            let list = egui::ComboBox::from_id_salt("theme_presets")
+                .selected_text(tr("theme.presets"))
+                .height(460.0)
+                .show_ui(ui, |ui| {
+                    ui.weak(tr("theme.ready_made"));
+                    for (i, (name, text)) in PRESETS.iter().enumerate() {
+                        let theme = theme_file::import(text).ok();
+                        let r = theme_entry(ui, name, theme.as_ref(), self.dark, loaded == *name);
+                        if r.clicked() {
+                            chosen = Some(Choice::Preset(i));
+                        }
+                    }
+                    ui.separator();
+                    ui.weak(tr("theme.open_folder"));
+                    if self.folder.is_empty() {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr("theme.folder_empty")).small().weak(),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    for (i, e) in self.folder.iter().enumerate() {
+                        let name = shown_name(e);
+                        let r = theme_entry(ui, name, Some(&e.theme), self.dark, loaded == name)
+                            .on_hover_text(&e.file);
+                        if r.clicked() {
+                            chosen = Some(Choice::File(i));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tr("theme.presets_tip"));
+            if list.clicked() {
+                // Opened: files put in the folder since show.
+                self.folder = folder_themes();
+            }
+            match chosen {
+                Some(Choice::Preset(i)) => self.message = Some(self.load_preset(cfg, i)),
+                Some(Choice::File(i)) => self.message = Some(self.load_file(cfg, i)),
+                None => {}
+            }
+            // An icon beside the list it fills, so the row fits the editor.
+            let (name, hint) = (tr("theme.open_folder"), tr("theme.open_folder_tip"));
+            if widgets::icon_button_hint(ui, Icon::Folder, name, hint).clicked() {
+                if let Err(e) = open_themes_folder() {
+                    self.message = Some((true, e));
+                }
+            }
+            if widgets::ghost_icon_button(ui, Icon::Folder, tr("theme.import"))
+                .on_hover_text(tr("theme.import_tip"))
+                .clicked()
+            {
+                self.import(cfg);
+            }
+            if theme_import::kde_available()
+                && widgets::ghost_icon_button(ui, Icon::Palette, tr("theme.load_kde"))
+                    .on_hover_text(tr("theme.load_kde_tip"))
+                    .clicked()
+            {
+                self.message = Some(match theme_import::kde_current() {
+                    Some(kde) => self.take(cfg, kde, String::new()),
+                    None => (true, tr("theme.kde_unreadable").to_string()),
+                });
+            }
+            if widgets::ghost_icon_button(ui, Icon::Export, tr("theme.export"))
+                .on_hover_text(tr("theme.export_tip"))
+                .clicked()
+            {
+                self.export(cfg);
+            }
+            // A theme is both appearances, as its file is: both go back to the built-in colors.
+            let changed = !cfg.light_colors.is_default() || !cfg.dark_colors.is_default();
+            ui.add_enabled_ui(changed, |ui| {
+                if widgets::ghost_icon_button(ui, Icon::Undo, tr("theme.reset_all"))
+                    .on_hover_text(tr("theme.reset_all_tip"))
+                    .clicked()
+                {
+                    reset_all(cfg);
+                    self.typing.clear();
+                }
+            });
+        });
+        widgets::dialog_footer(ui, |ui| {
+            if widgets::primary_button(ui, tr("theme.done")).clicked() {
+                done = true;
+            }
+            if widgets::secondary_button(ui, tr("btn.cancel")).clicked() {
+                self.original.put_back(cfg);
+                done = true;
+            }
+        });
+        done
+    }
+
+    /// The colors of the section, each with its picker, its hex code and a reset button.
+    fn color_list(&mut self, ui: &mut egui::Ui, cfg: &mut Config) {
+        let (dark, section) = (self.dark, self.section);
+        let shown = current(dark, edited(cfg, dark), section);
+        let needle = self.search.trim().to_lowercase();
+        if !section.keys().iter().any(|k| k.contains(&needle)) {
+            // Said, so an empty list doesn't look like a broken one.
+            ui.add_space(6.0);
+            ui.weak(tr("palette.no_results"));
+            ui.add_space(6.0);
+            return;
+        }
+        let mono = FontId::monospace(theme::size::DENSE);
+        // The list takes the room the window has left above its buttons, so a taller window
+        // shows more colors.
+        let room = (ui.available_height() - LIST_RESERVE).max(LIST_MIN);
+        egui::ScrollArea::vertical()
+            .id_salt(("theme_colors", section.name()))
+            .max_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let keys = section.keys().iter().zip(shown);
+                let keys = keys.filter(|(k, _)| needle.is_empty() || k.contains(&needle));
+                for (n, (&key, color)) in keys.enumerate() {
+                    self.color_row(ui, cfg, key, color, n % 2 == 1, &mono);
+                }
+            });
+    }
+
+    /// A color of the section across the editor: its swatch and picker, its key, marked when it
+    /// is set, and at the right its hex code and the button that puts back the built-in color.
+    fn color_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        cfg: &mut Config,
+        key: &str,
+        color: Color32,
+        stripe: bool,
+        mono: &FontId,
+    ) {
+        let (dark, section) = (self.dark, self.section);
+        let p = pal(ui);
+        let fill = if stripe {
+            ui.visuals().faint_bg_color
+        } else {
+            Color32::TRANSPARENT
+        };
+        egui::Frame::new()
+            .fill(fill)
+            .corner_radius(theme::radius::XS)
+            .inner_margin(egui::Margin::symmetric(6, 2))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let theme = edited(cfg, dark);
+                    let changed = theme.colors(section).contains_key(key);
+                    let mut c = theme
+                        .rgba(section, key)
+                        .unwrap_or_else(|| theme_file::rgba(color));
+                    if ui.color_edit_button_srgba_unmultiplied(&mut c).changed() {
+                        theme
+                            .colors_mut(section)
+                            .insert(key.to_string(), theme_file::hex(c));
+                    }
+                    let label = RichText::new(key).font(mono.clone());
+                    if changed {
+                        ui.label(label.strong().color(p.text));
+                        // A dot says the color is set, not built in.
+                        ui.label(RichText::new("●").small().color(p.accent))
+                            .on_hover_text(tr("theme.changed"));
+                    } else {
+                        ui.label(label.color(p.text_dim));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled_ui(changed, |ui| {
+                            if widgets::icon_button(ui, Icon::Undo, tr("theme.reset")).clicked() {
+                                theme.colors_mut(section).remove(key);
+                            }
+                        });
+                        let id = format!("{}.{key}", section.name());
+                        let mut text = self
+                            .typing
+                            .get(&id)
+                            .cloned()
+                            .unwrap_or_else(|| theme_file::hex(c));
+                        // A code that can't be read shows so while it is typed.
+                        let valid = theme_file::parse_color(text.trim()).is_some();
+                        let mut edit = egui::TextEdit::singleline(&mut text)
+                            .font(mono.clone())
+                            .char_limit(9);
+                        if !valid {
+                            edit = edit.text_color(p.danger);
+                        }
+                        let r = ui.add_sized([92.0, 22.0], edit);
+                        if r.has_focus() {
+                            if r.changed() {
+                                if let Some(c) = theme_file::parse_color(text.trim()) {
+                                    theme
+                                        .colors_mut(section)
+                                        .insert(key.to_string(), theme_file::hex(c));
+                                }
+                            }
+                            self.typing.insert(id, text);
+                        } else {
+                            self.typing.remove(&id);
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Loads the light and dark colors of the ready-made theme `i` of [`PRESETS`], to use or edit.
+    /// Theme files chosen for the appearances give way to them, or they would not show.
+    pub(crate) fn load_preset(&mut self, cfg: &mut Config, i: usize) -> (bool, String) {
+        let (name, text) = PRESETS[i];
+        match theme_file::import(text) {
+            Ok(imported) => {
+                cfg.kde_colors = false;
+                let (error, message) = self.take(cfg, imported, name.to_string());
+                if error {
+                    return (error, message);
+                }
+                (
+                    false,
+                    trf("theme.loaded_preset", &[("name", name.to_string())]),
+                )
+            }
+            Err(e) => (true, e.to_string()),
+        }
+    }
+
+    /// Loads the colors of the theme file `i` of the themes folder, to use or edit.
+    pub(crate) fn load_file(&mut self, cfg: &mut Config, i: usize) -> (bool, String) {
+        let Some(e) = self.folder.get(i).cloned() else {
+            return (true, String::new());
+        };
+        cfg.kde_colors = false;
+        self.take(cfg, e.theme, e.file)
+    }
+
+    fn import(&mut self, cfg: &mut Config) {
+        let Some(path) = dialog_in_themes_folder()
+            .set_title(tr("theme.import"))
+            .add_filter(tr("theme.file_type"), &[theme_file::EXT])
+            .pick_file()
+        else {
+            return;
+        };
+        self.message = Some(match theme_file::read_file(&path) {
+            Ok(imported) => self.take(cfg, imported, path.display().to_string()),
+            Err(e) => (true, e.to_string()),
+        });
+    }
+
+    /// Puts the appearances of an imported theme in place, and shows the one it has when it has
+    /// only one; returns the message saying what was imported from `file`, and where it went.
+    pub(crate) fn take(
+        &mut self,
+        cfg: &mut Config,
+        imported: Imported,
+        file: String,
+    ) -> (bool, String) {
+        let appearance = match (&imported.light, &imported.dark) {
+            (Some(_), Some(_)) => tr("theme.light_and_dark"),
+            (None, Some(_)) => tr("theme.dark"),
+            _ => tr("theme.light"),
+        }
+        .to_string();
+        let message = match imported.format {
+            Format::OxideMerge => trf(
+                "theme.imported",
+                &[("file", file), ("appearance", appearance)],
+            ),
+            Format::SourceGit => trf(
+                "theme.imported_sourcegit",
+                &[("file", file), ("appearance", appearance)],
+            ),
+            Format::Kde => {
+                // The copy is to edit: the colors stop following KDE, or the edits would not show.
+                cfg.kde_colors = false;
+                trf(
+                    "theme.imported_kde",
+                    &[
+                        ("name", imported.name().to_string()),
+                        ("appearance", appearance),
+                    ],
+                )
+            }
+        };
+        if imported.light.is_none() || imported.dark.is_none() {
+            let dark = imported.dark.is_some();
+            self.dark = dark;
+            show_appearance(cfg, dark);
+        }
+        for (dark, theme) in imported.themes() {
+            *edited(cfg, dark) = theme.clone();
+        }
+        self.typing.clear();
+        (false, message)
+    }
+
+    /// Exports both appearances to one theme file, named as the shown one is.
+    fn export(&mut self, cfg: &Config) {
+        let (shown, other) = if self.dark {
+            (&cfg.dark_colors, &cfg.light_colors)
+        } else {
+            (&cfg.light_colors, &cfg.dark_colors)
+        };
+        let name = if shown.name.trim().is_empty() {
+            other.name.trim()
+        } else {
+            shown.name.trim()
+        };
+        let Some(path) = dialog_in_themes_folder()
+            .set_title(tr("theme.export"))
+            .add_filter(tr("theme.file_type"), &[theme_file::EXT])
+            .set_file_name(theme_file::file_name(name))
+            .save_file()
+        else {
+            return;
+        };
+        let written = theme_file::write_file(&path, name, &cfg.light_colors, &cfg.dark_colors);
+        // Saved in the themes folder, it is listed at once.
+        self.folder = folder_themes();
+        self.message = Some(match written {
+            Ok(()) => (
+                false,
+                trf("msg.saved", &[("file", path.display().to_string())]),
+            ),
+            Err(e) => (true, format!("{e:#}")),
+        });
+    }
+}
+
+/// A tinted note across the editor, like [`widgets::info_bar`] but wrapping long text to the
+/// editor's width instead of widening it.
+fn note(ui: &mut egui::Ui, icon: Icon, text: &str, color: Color32) {
+    let p = pal(ui);
+    egui::Frame::new()
+        .fill(color.gamma_multiply(if ui.visuals().dark_mode { 0.16 } else { 0.10 }))
+        .inner_margin(egui::Margin::symmetric(theme::space::LG, theme::space::SM))
+        .corner_radius(theme::radius::SM)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                widgets::inline_icon(ui, icon, color);
+                ui.add(
+                    egui::Label::new(RichText::new(text).color(p.text))
+                        .wrap()
+                        .selectable(false),
+                );
+            });
+        });
+}
+
+/// A ready-made theme in the list of them: a strip of its colors for the appearance edited
+/// (surface, text, accent, removed and added lines), then its name, selected when it is the one
+/// loaded.
+fn theme_entry(
+    ui: &mut egui::Ui,
+    name: &str,
+    theme: Option<&Imported>,
+    dark: bool,
+    loaded: bool,
+) -> egui::Response {
+    // A theme without this appearance shows the colors of the one it has.
+    let theme = theme.and_then(|t| {
+        let (own, other) = if dark {
+            (&t.dark, &t.light)
+        } else {
+            (&t.light, &t.dark)
+        };
+        own.as_ref()
+            .map(|c| (dark, c))
+            .or(other.as_ref().map(|c| (!dark, c)))
+    });
+    let swatches: Vec<Color32> = theme.map_or_else(Vec::new, |(dark, t)| {
+        let p = theme::custom_palette(dark, t);
+        let c = theme::custom_colors(dark, t);
+        vec![p.surface, p.text, p.accent, c.removed, c.added]
+    });
+    let p = pal(ui);
+    let font = FontId::proportional(theme::size::DENSE);
+    let (swatch, gap, pad) = (14.0, 2.0, 8.0);
+    let strip = swatches.len() as f32 * (swatch + gap);
+    let galley = ui.painter().layout_no_wrap(name.to_string(), font, p.text);
+    let width = (pad * 2.0 + strip + 8.0 + galley.size().x).max(ui.available_width());
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    let painter = ui.painter();
+    if loaded || r.hovered() {
+        let fill = if loaded {
+            p.accent_soft
+        } else {
+            p.control_hover
+        };
+        painter.rect_filled(rect, theme::radius::SM, fill);
+    }
+    let mut x = rect.left() + pad;
+    for c in swatches {
+        let sq = Rect::from_center_size(
+            egui::pos2(x + swatch / 2.0, rect.center().y),
+            Vec2::splat(swatch),
+        );
+        painter.rect_filled(sq, theme::radius::XS, c);
+        painter.rect_stroke(
+            sq,
+            theme::radius::XS,
+            egui::Stroke::new(1.0, p.border_strong),
+            egui::StrokeKind::Inside,
+        );
+        x += swatch + gap;
+    }
+    painter.galley(
+        egui::pos2(x + 8.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        p.text,
+    );
+    // Drawn by hand, so it says what it is for screen readers.
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, loaded, name));
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A section's name with the number of its colors that are set, when some are.
+fn section_label(name: &str, set: usize) -> String {
+    if set == 0 {
+        name.to_string()
+    } else {
+        format!("{name} · {set}")
+    }
+}
+
+/// Switches the application to the dark or light appearance.
+fn show_appearance(cfg: &mut Config, dark: bool) {
+    cfg.theme = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    cfg.dark_mode = dark;
+}
+
+/// The height the editor keeps below the color list, for the message, the file buttons and
+/// Done and Cancel.
+const LIST_RESERVE: f32 = 120.0;
+/// The color list is never shorter than this, so a few colors show in a small window.
+const LIST_MIN: f32 = 160.0;
+
+/// The ready-made themes the editor offers, each with a light and a dark appearance, from
+/// `assets/themes` (see its README for their sources and licenses).
+pub(crate) const PRESETS: [(&str, &str); 5] = [
+    ("Breeze", include_str!("../../assets/themes/breeze.json")),
+    (
+        "Catppuccin Mocha",
+        include_str!("../../assets/themes/catppuccin-mocha.json"),
+    ),
+    ("Nord", include_str!("../../assets/themes/nord.json")),
+    (
+        "Solarized",
+        include_str!("../../assets/themes/solarized.json"),
+    ),
+    (
+        "Tokyo Night",
+        include_str!("../../assets/themes/tokyo-night.json"),
+    ),
+];
+
+/// A file dialog that starts in the themes folder, where exported themes can be chosen in the
+/// options.
+fn dialog_in_themes_folder() -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    match crate::ui::theme_folder::dir() {
+        Some(dir) if std::fs::create_dir_all(&dir).is_ok() => dialog.set_directory(dir),
+        _ => dialog,
+    }
+}
+
+/// A theme chosen in the list of themes.
+enum Choice {
+    Preset(usize),
+    File(usize),
+}
+
+/// The theme files of the themes folder.
+fn folder_themes() -> Vec<theme_folder::Entry> {
+    theme_folder::dir().map_or_else(Vec::new, |d| theme_folder::list(&d))
+}
+
+/// The name a theme file is listed by: its theme's, or its file name when it has none.
+fn shown_name(e: &theme_folder::Entry) -> &str {
+    match e.theme.name() {
+        "" => &e.file,
+        name => name,
+    }
+}
+
+/// Opens the themes folder in the file manager, made first when it isn't there.
+fn open_themes_folder() -> Result<(), String> {
+    let Some(dir) = theme_folder::dir() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    crate::ui::folder_view::system_open(&dir)
+}
+
+/// Puts back the built-in colors of the light and the dark appearance.
+fn reset_all(cfg: &mut Config) {
+    cfg.light_colors = CustomTheme::default();
+    cfg.dark_colors = CustomTheme::default();
+}
+
+fn edited(cfg: &mut Config, dark: bool) -> &mut CustomTheme {
+    if dark {
+        &mut cfg.dark_colors
+    } else {
+        &mut cfg.light_colors
+    }
+}
+
+/// The colors of `section` with the custom ones, before the accessibility choices change them,
+/// in the order of its keys.
+fn current(dark: bool, custom: &CustomTheme, section: Section) -> Vec<Color32> {
+    match section {
+        Section::Ui => {
+            let mut p = theme::custom_palette(dark, custom);
+            let v: Vec<Color32> = theme_file::ui_slots(&mut p).map(|c| *c).into();
+            debug_assert_eq!(v.len(), UI_KEYS.len());
+            v
+        }
+        Section::Diff => {
+            let mut c = theme::custom_colors(dark, custom);
+            let v: Vec<Color32> = theme_file::diff_slots(&mut c).map(|c| *c).into();
+            debug_assert_eq!(v.len(), DIFF_KEYS.len());
+            v
+        }
+        // The colors code is highlighted in: the highlighter's own, or those set.
+        Section::Syntax => {
+            let text = theme::custom_colors(dark, custom).text;
+            let t = crate::ui::syntax::theme_with(dark, &Overrides::of(custom).syntax, text);
+            (0..SYNTAX_KEYS.len())
+                .map(|i| crate::ui::syntax::color_of(&t, i))
+                .collect()
+        }
+    }
+}
+
+/// A line of the preview: its number, its text, its color and the columns of a highlight in it.
+type PreviewRow = (
+    &'static str,
+    &'static str,
+    Color32,
+    Option<(usize, usize, Color32)>,
+);
+
+/// A few lines of a compare drawn in the colors of `c`: unchanged, removed, added, changed,
+/// moved and conflicting lines, a missing line and a search hit, the code highlighted in the
+/// syntax colors of the dark or light appearance.
+fn preview(ui: &mut egui::Ui, c: &Colors, dark: bool) {
+    let font = FontId::monospace(theme::size::DENSE);
+    let row = ui.fonts_mut(|f| f.row_height(&font)) + 4.0;
+    let rows: [PreviewRow; 8] = [
+        (
+            "1",
+            "fn compare(left: &str, right: &str) {",
+            c.text_bg,
+            None,
+        ),
+        (
+            "2",
+            "    let lines = split(left);",
+            c.removed,
+            Some((8, 13, c.inline_removed)),
+        ),
+        (
+            "3",
+            "    let rows = split(right);",
+            c.added,
+            Some((8, 12, c.inline_added)),
+        ),
+        (
+            "4",
+            "    report(&lines, Mode::Full);",
+            c.diff,
+            Some((19, 29, c.inline)),
+        ),
+        ("5", "    let moved = true;", c.moved, None),
+        ("6", "<<<<<<< conflict", c.conflict, None),
+        ("", "", c.missing, None),
+        (
+            "7",
+            "    find(\"needle\");",
+            c.text_bg,
+            Some((10, 16, c.find_hit)),
+        ),
+    ];
+    let gutter = 34.0;
+    let bar = 4.0;
+    let width = ui.available_width();
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(width, row * rows.len() as f32), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, theme::radius::SM, c.text_bg);
+    let char_w = ui.fonts_mut(|f| f.glyph_width(&font, 'm'));
+    let lines: Vec<String> = rows.iter().map(|r| r.1.to_string()).collect();
+    let spans = crate::ui::syntax::highlight(&lines, "rs", dark);
+    for (i, (num, text, bg, mark)) in rows.into_iter().enumerate() {
+        let top = rect.top() + row * i as f32;
+        let line = Rect::from_min_size(egui::pos2(rect.left(), top), Vec2::new(width, row));
+        let gutter_rect = Rect::from_min_size(line.min, Vec2::new(gutter, row));
+        painter.rect_filled(gutter_rect, 0.0, c.gutter_bg);
+        painter.rect_filled(
+            Rect::from_min_max(egui::pos2(gutter_rect.right(), top), line.max),
+            0.0,
+            bg,
+        );
+        if bg != c.text_bg {
+            let color = if bg == c.conflict {
+                c.conflict_bar
+            } else {
+                c.change_bar
+            };
+            let r = Rect::from_min_size(egui::pos2(gutter - bar, top), Vec2::new(bar, row));
+            painter.rect_filled(r.translate(Vec2::new(rect.left(), 0.0)), 0.0, color);
+        }
+        painter.text(
+            egui::pos2(rect.left() + gutter - bar - 4.0, top + row / 2.0),
+            egui::Align2::RIGHT_CENTER,
+            num,
+            font.clone(),
+            c.gutter_text,
+        );
+        let x = rect.left() + gutter + 8.0;
+        if let Some((from, to, color)) = mark {
+            let r = Rect::from_min_size(
+                egui::pos2(x + char_w * from as f32, top + 2.0),
+                Vec2::new(char_w * (to - from) as f32, row - 4.0),
+            );
+            painter.rect_filled(r, theme::radius::XS, color);
+        }
+        // The sample is ASCII in a monospace font: a byte is a column.
+        let line_spans = spans
+            .as_ref()
+            .and_then(|s| s.get(i))
+            .filter(|s| !s.is_empty());
+        match line_spans {
+            Some(line_spans) => {
+                for (range, color) in line_spans {
+                    painter.text(
+                        egui::pos2(x + char_w * range.start as f32, top + row / 2.0),
+                        egui::Align2::LEFT_CENTER,
+                        &text[range.clone()],
+                        font.clone(),
+                        *color,
+                    );
+                }
+            }
+            None => {
+                painter.text(
+                    egui::pos2(x, top + row / 2.0),
+                    egui::Align2::LEFT_CENTER,
+                    text,
+                    font.clone(),
+                    c.text,
+                );
+            }
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        theme::radius::SM,
+        egui::Stroke::new(1.0, c.ui.border),
+        egui::StrokeKind::Inside,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_editor_lists_every_color_of_each_section() {
+        let plain = CustomTheme::default();
+        for dark in [false, true] {
+            assert_eq!(current(dark, &plain, Section::Ui).len(), UI_KEYS.len());
+            assert_eq!(current(dark, &plain, Section::Diff).len(), DIFF_KEYS.len());
+            assert_eq!(
+                current(dark, &plain, Section::Syntax).len(),
+                SYNTAX_KEYS.len()
+            );
+        }
+        // A syntax color that is set shows, and a dotted one that is not takes its parent's.
+        let mut t = CustomTheme::default();
+        t.syntax.insert("string".into(), "#123456".into());
+        let shown = current(false, &t, Section::Syntax);
+        let at = |k: &str| shown[SYNTAX_KEYS.iter().position(|x| *x == k).unwrap()];
+        assert_eq!(at("string"), Color32::from_rgb(0x12, 0x34, 0x56));
+        assert_eq!(at("string.escape"), Color32::from_rgb(0x12, 0x34, 0x56));
+        assert_ne!(at("comment"), Color32::from_rgb(0x12, 0x34, 0x56));
+        let mut t = CustomTheme::default();
+        t.diff.insert("added".into(), "#010203".into());
+        let i = DIFF_KEYS.iter().position(|k| *k == "added").unwrap();
+        assert_eq!(
+            current(true, &t, Section::Diff)[i],
+            Color32::from_rgb(1, 2, 3)
+        );
+    }
+
+    #[test]
+    fn every_ready_made_theme_loads_both_appearances() {
+        for (i, (name, text)) in PRESETS.iter().enumerate() {
+            let t = theme_file::import(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(t.name(), *name);
+            let mut cfg = Config {
+                kde_colors: true,
+                ..Config::default()
+            };
+            let mut editor = ThemeEditor::new(&cfg);
+            let (error, message) = editor.load_preset(&mut cfg, i);
+            assert!(!error && message.contains(name), "{message}");
+            assert!(!cfg.light_colors.is_default() && !cfg.dark_colors.is_default());
+            assert!(!cfg.kde_colors);
+        }
+    }
+
+    #[test]
+    fn a_theme_file_of_the_folder_loads_like_an_import() {
+        let mut cfg = Config {
+            kde_colors: true,
+            ..Config::default()
+        };
+        let mut editor = ThemeEditor::new(&cfg);
+        let theme =
+            theme_file::import(r##"{"name": "Dusk", "dark": {"ui": {"surface": "#202020"}}}"##)
+                .unwrap();
+        editor.folder = vec![theme_folder::Entry {
+            file: "dusk.json".into(),
+            theme,
+        }];
+        assert_eq!(shown_name(&editor.folder[0]), "Dusk");
+        let (error, message) = editor.load_file(&mut cfg, 0);
+        assert!(!error && message.contains("dusk.json"), "{message}");
+        // A file with only the dark appearance sets it and shows it; KDE colors give way.
+        assert_eq!(cfg.dark_colors.name, "Dusk");
+        assert!(cfg.light_colors.is_default());
+        assert!(editor.dark && cfg.dark_mode && !cfg.kde_colors);
+        assert!(editor.load_file(&mut cfg, 5).0);
+    }
+
+    #[test]
+    fn the_appearance_switch_edits_the_other_appearance_while_kde_decides_it() {
+        let mut cfg = Config::default();
+        let mut editor = ThemeEditor::new(&cfg);
+        editor.choose_appearance(&mut cfg, true);
+        assert!(editor.dark && cfg.dark_mode && cfg.theme == ThemeMode::Dark);
+        cfg.theme = ThemeMode::Light;
+        cfg.dark_mode = false;
+        editor.follow_appearance(&cfg);
+        assert!(!editor.dark);
+        // The KDE scheme keeps the application light: the switch still picks what is edited.
+        cfg.kde_colors = true;
+        editor.choose_appearance(&mut cfg, true);
+        editor.follow_appearance(&cfg);
+        assert!(editor.dark && !cfg.dark_mode && cfg.theme == ThemeMode::Light);
+    }
+
+    #[test]
+    fn cancel_puts_back_the_colors_and_theme_of_before() {
+        let mut cfg = Config::default();
+        cfg.light_colors
+            .ui
+            .insert("surface".into(), "#EEEEEE".into());
+        let editor = ThemeEditor::new(&cfg);
+        edited(&mut cfg, false)
+            .ui
+            .insert("accent".into(), "#123456".into());
+        cfg.theme = ThemeMode::Dark;
+        editor.original.put_back(&mut cfg);
+        assert_eq!(cfg.light_colors.ui.len(), 1);
+        assert_eq!(cfg.theme, ThemeMode::System);
+    }
+
+    #[test]
+    fn importing_a_theme_file_sets_both_appearances_and_reset_all_clears_both() {
+        let mut cfg = Config::default();
+        let mut editor = ThemeEditor::new(&cfg);
+        let file = r##"{"name": "Pair", "light": {"ui": {"surface": "#EEEEEE"}},
+                        "dark": {"ui": {"surface": "#222222"}}}"##;
+        let imported = theme_file::import(file).unwrap();
+        let (error, _) = editor.take(&mut cfg, imported, "pair.json".into());
+        assert!(!error);
+        assert_eq!(cfg.light_colors.ui["surface"], "#EEEEEE");
+        assert_eq!(cfg.dark_colors.ui["surface"], "#222222");
+        assert_eq!(cfg.dark_colors.name, "Pair");
+        // A file with one appearance leaves the other one as it was.
+        let dark_only = theme_file::import(r##"{"dark": {"ui": {"surface": "#333333"}}}"##);
+        editor.take(&mut cfg, dark_only.unwrap(), "dark.json".into());
+        assert_eq!(cfg.light_colors.ui["surface"], "#EEEEEE");
+        assert_eq!(cfg.dark_colors.ui["surface"], "#333333");
+        reset_all(&mut cfg);
+        assert!(cfg.light_colors.is_default() && cfg.dark_colors.is_default());
+    }
+}

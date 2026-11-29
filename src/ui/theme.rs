@@ -1,5 +1,6 @@
 //! Design system: UI palette, diff colors and the egui style built from them.
 
+use crate::ui::theme_file::{CustomTheme, Overrides};
 use egui::epaint::Shadow;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Stroke, TextStyle};
 
@@ -154,7 +155,62 @@ pub fn palette(dark: bool) -> Palette {
 }
 
 pub fn palette_for(dark: bool, look: Look) -> Palette {
+    with_custom(dark, |t| palette_with(dark, look, t))
+}
+
+/// The custom theme colors in use for each appearance, set by [`set_custom`]. Tests run in
+/// parallel, so each test thread has its own.
+#[cfg(not(test))]
+static CUSTOM: std::sync::RwLock<[Overrides; 2]> = std::sync::RwLock::new([Overrides::NONE; 2]);
+
+#[cfg(test)]
+thread_local! {
+    static CUSTOM: std::cell::Cell<[Overrides; 2]> =
+        const { std::cell::Cell::new([Overrides::NONE; 2]) };
+}
+
+fn with_custom<R>(dark: bool, f: impl FnOnce(&Overrides) -> R) -> R {
+    #[cfg(not(test))]
+    let all = CUSTOM.read().map(|c| *c).unwrap_or([Overrides::NONE; 2]);
+    #[cfg(test)]
+    let all = CUSTOM.get();
+    f(&all[dark as usize])
+}
+
+/// Uses the custom colors of the light and dark appearances in [`palette`] and [`colors`] from
+/// now on; call [`apply`] after it for the egui style to follow.
+pub fn set_custom(light: &CustomTheme, dark: &CustomTheme) {
+    let all = [Overrides::of(light), Overrides::of(dark)];
+    #[cfg(not(test))]
+    if let Ok(mut c) = CUSTOM.write() {
+        *c = all;
+    }
+    #[cfg(test)]
+    CUSTOM.set(all);
+}
+
+/// The syntax colors of the custom theme of the appearance in use (see [`set_custom`]).
+pub fn syntax_colors(dark: bool) -> crate::ui::theme_file::SyntaxColors {
+    with_custom(dark, |t| t.syntax)
+}
+
+/// The application colors of the appearance with the custom colors of `theme`, before the
+/// accessibility choices.
+pub fn custom_palette(dark: bool, theme: &CustomTheme) -> Palette {
+    palette_with(dark, Look::default(), &Overrides::of(theme))
+}
+
+/// The compare-view colors of the appearance with the custom colors of `theme`, before the
+/// accessibility choices.
+pub fn custom_colors(dark: bool, theme: &CustomTheme) -> Colors {
+    colors_with(dark, Look::default(), &Overrides::of(theme))
+}
+
+/// The palette of the appearance: the built-in colors, then the custom ones, then those of the
+/// accessibility choices, which always win.
+fn palette_with(dark: bool, look: Look, custom: &Overrides) -> Palette {
     let mut p = base_palette(dark);
+    custom.apply_ui(&mut p);
     if look.high_contrast {
         if dark {
             p.chrome = rgb(0x000000);
@@ -289,7 +345,13 @@ pub fn colors(dark: bool) -> Colors {
 }
 
 pub fn colors_for(dark: bool, look: Look) -> Colors {
-    let mut c = base_colors(dark, palette_for(dark, look));
+    with_custom(dark, |t| colors_with(dark, look, t))
+}
+
+/// The compare-view colors: built-in, then custom, then those of the accessibility choices.
+fn colors_with(dark: bool, look: Look, custom: &Overrides) -> Colors {
+    let mut c = base_colors(dark, palette_with(dark, look, custom));
+    custom.apply_diff(&mut c);
     if look.color_blind {
         // Blue and orange (Okabe-Ito) instead of green and red; changes in purple, conflicts
         // in yellow, moved lines in bluish green and search hits in strong yellow, so none of
@@ -403,7 +465,7 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
 /// `col`, moved toward the background `bg` just far enough for `text` on it to have a contrast
 /// of at least `min`. When no blend gets there, the most readable of those that keep a quarter
 /// of `col`, so that the line still shows its kind.
-fn readable(col: Color32, text: Color32, bg: Color32, min: f32) -> Color32 {
+pub(crate) fn readable(col: Color32, text: Color32, bg: Color32, min: f32) -> Color32 {
     let blend = |i: u8| col.lerp_to_gamma(bg, f32::from(i) * 0.05);
     (0..=20)
         .map(blend)

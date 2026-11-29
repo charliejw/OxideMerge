@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kuopinghsu/OxideMerge/main/docs/theme.schema.json",
+  "title": "OxideMerge theme",
+  "description": "Colors of the light appearance, the dark one, or both. Every color is optional: one left out keeps its built-in value.",
+  "type": "object",
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "light"
+      ]
+    },
+    {
+      "required": [
+        "dark"
+      ]
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "description": "The theme's name, shared by both appearances."
+    },
+    "light": {
+      "$ref": "#/$defs/appearance",
+      "description": "The colors of the light appearance."
+    },
+    "dark": {
+      "$ref": "#/$defs/appearance",
+      "description": "The colors of the dark appearance."
+    }
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "description": "#RRGGBB, or #RRGGBBAA for a color that is not opaque."
+    },
+    "appearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui": {
+          "type": "object",
+          "description": "The application's colors.",
+          "additionalProperties": false,
+          "properties": {
+            "chrome": {
+              "$ref": "#/$defs/color"
+            },
+            "surface": {
+              "$ref": "#/$defs/color"
+            },
+            "surface_alt": {
+              "$ref": "#/$defs/color"
+            },
+            "border": {
+              "$ref": "#/$defs/color"
+            },
+            "border_strong": {
+              "$ref": "#/$defs/color"
+            },
+            "control": {
+              "$ref": "#/$defs/color"
+            },
+            "control_hover": {
+              "$ref": "#/$defs/color"
+            },
+            "control_active": {
+              "$ref": "#/$defs/color"
+            },
+            "input": {
+              "$ref": "#/$defs/color"
+            },
+            "text": {
+              "$ref": "#/$defs/color"
+            },
+            "text_dim": {
+              "$ref": "#/$defs/color"
+            },
+            "text_disabled": {
+              "$ref": "#/$defs/color"
+            },
+            "accent": {
+              "$ref": "#/$defs/color"
+            },
+            "accent_hover": {
+              "$ref": "#/$defs/color"
+            },
+            "accent_pressed": {
+              "$ref": "#/$defs/color"
+            },
+            "accent_soft": {
+              "$ref": "#/$defs/color"
+            },
+            "on_accent": {
+              "$ref": "#/$defs/color"
+            },
+            "success": {
+              "$ref": "#/$defs/color"
+            },
+            "warning": {
+              "$ref": "#/$defs/color"
+            },
+            "danger": {
+              "$ref": "#/$defs/color"
+            },
+            "side_left": {
+              "$ref": "#/$defs/color"
+            },
+            "side_middle": {
+              "$ref": "#/$defs/color"
+            },
+            "side_right": {
+              "$ref": "#/$defs/color"
+            },
+            "folder": {
+              "$ref": "#/$defs/color"
+            },
+            "checker_1": {
+              "$ref": "#/$defs/color"
+            },
+            "checker_2": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        "diff": {
+          "type": "object",
+          "description": "The colors of the compare views.",
+          "additionalProperties": false,
+          "properties": {
+            "diff": {
+              "$ref": "#/$defs/color"
+            },
+            "diff_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "added": {
+              "$ref": "#/$defs/color"
+            },
+            "added_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "inline": {
+              "$ref": "#/$defs/color"
+            },
+            "inline_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "missing": {
+              "$ref": "#/$defs/color"
+            },
+            "missing_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "moved": {
+              "$ref": "#/$defs/color"
+            },
+            "ignored": {
+              "$ref": "#/$defs/color"
+            },
+            "conflict": {
+              "$ref": "#/$defs/color"
+            },
+            "conflict_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "removed": {
+              "$ref": "#/$defs/color"
+            },
+            "removed_sel": {
+              "$ref": "#/$defs/color"
+            },
+            "inline_removed": {
+              "$ref": "#/$defs/color"
+            },
+            "inline_added": {
+              "$ref": "#/$defs/color"
+            },
+            "change_bar": {
+              "$ref": "#/$defs/color"
+            },
+            "conflict_bar": {
+              "$ref": "#/$defs/color"
+            },
+            "gutter_bg": {
+              "$ref": "#/$defs/color"
+            },
+            "gutter_text": {
+              "$ref": "#/$defs/color"
+            },
+            "text": {
+              "$ref": "#/$defs/color"
+            },
+            "text_bg": {
+              "$ref": "#/$defs/color"
+            },
+            "cursor_row": {
+              "$ref": "#/$defs/color"
+            },
+            "find_hit": {
+              "$ref": "#/$defs/color"
+            },
+            "folder_error": {
+              "$ref": "#/$defs/color"
+            },
+            "location_bg": {
+              "$ref": "#/$defs/color"
+            },
+            "viewport": {
+              "$ref": "#/$defs/color"
+            },
+            "table_grid": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        "syntax": {
+          "type": "object",
+          "description": "The colors of highlighted code, by Zed's syntax names. A dotted key that is not set takes the color of the key before its dot; keys that are not set keep the highlighter's colors.",
+          "additionalProperties": false,
+          "properties": {
+            "attribute": {
+              "$ref": "#/$defs/color"
+            },
+            "boolean": {
+              "$ref": "#/$defs/color"
+            },
+            "comment": {
+              "$ref": "#/$defs/color"
+            },
+            "comment.doc": {
+              "$ref": "#/$defs/color"
+            },
+            "constant": {
+              "$ref": "#/$defs/color"
+            },
+            "emphasis": {
+              "$ref": "#/$defs/color"
+            },
+            "emphasis.strong": {
+              "$ref": "#/$defs/color"
+            },
+            "function": {
+              "$ref": "#/$defs/color"
+            },
+            "keyword": {
+              "$ref": "#/$defs/color"
+            },
+            "link_uri": {
+              "$ref": "#/$defs/color"
+            },
+            "number": {
+              "$ref": "#/$defs/color"
+            },
+            "operator": {
+              "$ref": "#/$defs/color"
+            },
+            "property": {
+              "$ref": "#/$defs/color"
+            },
+            "punctuation": {
+              "$ref": "#/$defs/color"
+            },
+            "string": {
+              "$ref": "#/$defs/color"
+            },
+            "string.escape": {
+              "$ref": "#/$defs/color"
+            },
+            "string.regex": {
+              "$ref": "#/$defs/color"
+            },
+            "string.special": {
+              "$ref": "#/$defs/color"
+            },
+            "tag": {
+              "$ref": "#/$defs/color"
+            },
+            "title": {
+              "$ref": "#/$defs/color"
+            },
+            "type": {
+              "$ref": "#/$defs/color"
+            },
+            "variable": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        }
+      }
+    }
+  }
+}

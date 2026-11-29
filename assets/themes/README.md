@@ -1,0 +1,82 @@
+# Theme files
+
+Color themes for OxideMerge. To use one, open **View → Theme → Edit theme colors…**, choose
+**Import…** and pick a file; or copy it into the `themes` folder of the settings folder (the
+editor's **Themes folder** button opens it), and it is listed under **Themes** in the editor. Every file here holds a `light` and a `dark` appearance, and
+importing it sets both. The format is described in the user guide, under *Custom theme colors*.
+
+`breeze.json`, `catppuccin-mocha.json`, `nord.json`, `solarized.json` and `tokyo-night.json` are
+also built into OxideMerge, under **Themes** in the theme editor; the notices below
+apply to those copies too.
+
+## OxideMerge themes
+
+Made for OxideMerge, each with a light and a dark appearance. Their text keeps at least 7:1
+contrast, like the built-in themes, and 4.5:1 on every diff line color.
+
+| File | Light | Dark |
+|------|-------|------|
+| `paper.json` | Warm Paper | Sepia Night |
+| `slate.json` | Soft Grey | Dim Slate |
+| `ocean.json` | Mint | Deep Ocean |
+| `lavender.json` | Lavender | Graphite (with a lavender accent) |
+
+## Color-blind friendly themes
+
+Made for OxideMerge for people who tell some colors apart poorly. They keep the same text contrast
+as the themes above, and they don't rely on hue alone: the kinds of line also differ in lightness.
+A test simulates each color vision deficiency (Machado, Oliveira and Fernandes, 2009) and checks
+that added, removed, changed and conflicting lines, word highlights and search hits stay apart.
+
+| File | For | Colors |
+|------|-----|--------|
+| `colorblind-blue-orange.json` | Red-green color blindness (protanopia, deuteranopia), and tritanopia | Added lines blue, removed lines orange, changed lines violet-grey, conflicts magenta, after the Okabe–Ito palette |
+| `colorblind-teal-rose.json` | Blue-yellow color blindness (tritanopia) | Added lines teal, removed lines rose, changed lines warm grey, conflicts purple |
+
+OxideMerge's own *Color-blind friendly diff colors* option (Options → General) does a similar
+job for any theme, on top of its colors.
+
+## Converted from SourceGit themes
+
+Converted from [sourcegit-org/sourcegit-theme](https://github.com/sourcegit-org/sourcegit-theme),
+Copyright (c) 2024 sourcegit-scm, under the MIT License (see `LICENSE-sourcegit-theme.txt`).
+
+Light and dark versions of the same theme were put in one file and renamed; SourceGit themes
+without a counterpart of the other appearance are not included. Missing colors were filled in
+from the others, and diff line colors were made lighter or darker where text on them was hard to
+read. Otherwise the themes look as their authors made them.
+
+| File | Light, from | Dark, from |
+|------|-------------|------------|
+| `catppuccin-frappe.json` | `Catpuccin_Latte.json` | `Catpuccin_Frappe.json` |
+| `catppuccin-macchiato.json` | `Catpuccin_Latte.json` | `Catpuccin_Macchiato.json` |
+| `catppuccin-mocha.json` | `Catpuccin_Latte.json` | `Catpuccin_Mocha.json` |
+| `eldritch-abyss.json` | `Eldritch_Dusk.json` | `Eldritch_Abyss.json` |
+| `eldritch-cthulhu.json` | `Eldritch_Dusk.json` | `Eldritch_Cthulhu.json` |
+| `nord.json` | `Nord_Light.json` | `Nord.json` |
+| `solarized.json` | `Solarized_Light.json` | `Solarized_Dark.json` |
+| `solarized-bordered.json` | `Solarized_Light_Bordered.json` | `Solarized_Dark_Bordered.json` |
+| `tokyo-night.json` | `TokyoNight_Light.json` | `TokyoNight.json` |
+| `tokyo-night-storm.json` | `TokyoNight_Light.json` | `TokyoNight_Storm.json` |
+| `yinkie.json` | `YInkieTheme_Light.json` | `YInkieTheme_Dark.json` |
+
+## Converted from KDE Plasma color schemes
+
+Converted with the same mapping the **Use the KDE Plasma color scheme** option uses. Diff line
+colors were made lighter or darker where text on them was hard to read.
+
+The Breeze schemes come from [KDE Breeze](https://invent.kde.org/plasma/breeze), by Andrew Lake,
+Marco Martin, Nate Graham, Noah Davis, Neal Gompa, David Redondo and Thomas Duckworth, under
+LGPL-2.0-or-later.
+
+The Oxygen and Zion schemes come from [KDE Oxygen](https://invent.kde.org/plasma/oxygen)
+(`color-schemes`), by the KDE Community. Those files carry no license notice of their own; the
+Oxygen project is distributed under the GPL (GPL-2.0-or-later and related licenses).
+
+| File | Light, from | Dark, from |
+|------|-------------|------------|
+| `breeze.json` | `BreezeLight.colors` | `BreezeDark.colors` |
+| `breeze-classic.json` | `BreezeClassic.colors` | `BreezeDark.colors` |
+| `oxygen.json` | `Oxygen.colors` | `OxygenDark.colors` |
+| `oxygen-cold.json` | `OxygenCold.colors` | `OxygenDark.colors` |
+| `zion.json` | `Zion.colors` | `ZionReversed.colors` |
