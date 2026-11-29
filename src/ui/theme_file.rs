@@ -622,12 +622,34 @@ fn drop_built_in(theme: &mut CustomTheme, dark: bool) {
 
 /// Reads and checks the theme file at `path`.
 pub fn read_file(path: &Path) -> Result<Imported, ThemeError> {
+    use std::io::Read;
     let read = |e: std::io::Error| ThemeError::Read(format!("{}: {e}", path.display()));
-    let len = std::fs::metadata(path).map_err(read)?.len();
-    if len > MAX_FILE {
+    // A pipe or a device would never end, or never start: only files are read. It is the file
+    // opened that is checked, so a path changed meanwhile can't slip one in; on Unix it is
+    // opened without waiting, as opening a pipe waits for a writer.
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(read)?;
+    let meta = file.metadata().map_err(read)?;
+    if !meta.is_file() {
+        return Err(read(std::io::Error::from(std::io::ErrorKind::InvalidInput)));
+    }
+    if meta.len() > MAX_FILE {
         return Err(ThemeError::TooLarge);
     }
-    let bytes = std::fs::read(path).map_err(read)?;
+    // At most one byte more than allowed, should the file grow while it is read.
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(read)?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(ThemeError::TooLarge);
+    }
     let text =
         String::from_utf8(bytes).map_err(|_| ThemeError::Json(trf("theme.err_not_utf8", &[])))?;
     let mut imported = import(text.strip_prefix('\u{feff}').unwrap_or(&text))?;
@@ -674,7 +696,22 @@ pub fn file_name(name: &str) -> String {
     } else {
         name
     };
-    format!("{name}.{EXT}")
+    // Names Windows keeps for devices, in any case, can't name a file there.
+    let upper = name.to_uppercase();
+    let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|p| {
+            upper.strip_prefix(p).is_some_and(|n| {
+                matches!(
+                    n,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        });
+    if device {
+        format!("{name}_.{EXT}")
+    } else {
+        format!("{name}.{EXT}")
+    }
 }
 
 #[cfg(test)]
@@ -756,6 +793,27 @@ mod tests {
         assert!(matches!(missing, Err(ThemeError::Read(_))));
         std::fs::write(&path, b"\xff\xfe{}").unwrap();
         assert!(matches!(read_file(&path), Err(ThemeError::Json(_))));
+        // Only files are read: a folder (or a pipe or device) is refused, never waited on.
+        let folder = dir.path().join("folder.json");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(matches!(read_file(&folder), Err(ThemeError::Read(_))));
+        #[cfg(unix)]
+        {
+            // A pipe with no writer: opening it would wait for one, were it not opened at once.
+            use std::os::unix::ffi::OsStrExt;
+            let pipe = dir.path().join("pipe.json");
+            let c = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            assert!(matches!(read_file(&pipe), Err(ThemeError::Read(_))));
+        }
+        // Names Windows keeps for devices don't name the exported file.
+        assert_eq!(file_name("con"), "con_.json");
+        assert_eq!(file_name("COM1"), "COM1_.json");
+        assert_eq!(file_name("Console"), "Console.json");
+        assert_eq!(file_name("COM10"), "COM10.json");
+        assert_eq!(file_name("COM¹"), "COM¹_.json");
+        assert_eq!(file_name("lpt²"), "lpt²_.json");
+        assert_eq!(file_name("LPT³"), "LPT³_.json");
     }
 
     #[test]
@@ -904,6 +962,8 @@ mod tests {
 
     #[test]
     fn shipped_themes_import_and_keep_their_text_readable() {
+        // The SourceGit themes given syntax colors of their own palettes (see the README).
+        const SYNTAX_ADDED: [&str; 4] = ["catppuccin-mocha", "nord", "solarized", "tokyo-night"];
         use crate::ui::theme::contrast_ratio;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/themes");
         let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -969,6 +1029,27 @@ mod tests {
                 ] {
                     let r = contrast_ratio(c.text, bg);
                     assert!(r >= min, "{file}: text on {name} {r:.2}:1");
+                }
+                // The syntax colors set read on the code's background; those added to SourceGit
+                // themes on the diff line colors too, as the README says.
+                let added = SYNTAX_ADDED
+                    .iter()
+                    .any(|f| file.starts_with(&format!("{f} (")));
+                let mut bgs = vec![("text_bg", c.text_bg)];
+                if added {
+                    bgs.extend([
+                        ("diff", c.diff),
+                        ("added", c.added),
+                        ("removed", c.removed),
+                        ("missing", c.missing),
+                    ]);
+                }
+                for key in theme.syntax.keys() {
+                    let color = theme.get(Section::Syntax, key).unwrap();
+                    for &(name, bg) in &bgs {
+                        let r = contrast_ratio(color, bg);
+                        assert!(r >= 3.0, "{file}: syntax {key} on {name} {r:.2}:1");
+                    }
                 }
             }
         }

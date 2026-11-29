@@ -7,27 +7,32 @@ release on GitHub uses its section of this file as the release notes.
 
 ### Added
 
-- A theme editor (*View → Theme → Edit theme colors...*, or *Options → General*) changes the
-  interface and compare-view colors of the light and dark themes, each shown in the whole
-  application as it changes, and saves them with the settings. It exports the light and dark
-  colors together to one JSON theme file and imports one that has either or both, checking the
+- A theme editor (*View → Theme → Edit theme colors...*, *Options → General*, or the command
+  palette) changes the interface and compare-view colors of the light and dark themes, each shown in
+  the whole application as it changes, and saves them with the settings. It exports the light and
+  dark colors together to one JSON theme file and imports one that has either or both, checking the
   whole file first and naming the key or color at fault when it refuses one. Theme files can set
   syntax colors by Zed's names (`comment`, `keyword`, `string`, `string.escape`, `type`, ...), which
   color highlighted code and the JSON, YAML and XML tree view, and `docs/theme.schema.json` lets
   editors complete and check theme files.
 - Thanks to [midvok](https://github.com/midvok) for recommending theme support in
   [issue #1](https://github.com/kuopinghsu/OxideMerge/issues/1).
-- *Themes* in the theme editor loads one of five themes built into OxideMerge, Breeze,
-  Catppuccin Mocha, Nord, Solarized and Tokyo Night, with both their light and dark colors, or a
+- *Themes* in the theme editor loads one of eight popular themes built into OxideMerge,
+  Catppuccin Mocha, Dracula, GitHub, Gruvbox, Nord, One, Solarized and Tokyo Night, with both their light and dark colors, or a
   theme file of the `themes` folder in the settings folder, where themes are exported first. Each
   is listed with a strip of its colors, and *Themes folder* opens the folder. Color-blind friendly colors and high contrast still
   apply on top of the theme colors. Requested in issue #1.
-- 22 theme files in `assets/themes`, each with a light and a dark appearance: four made for
+- 26 theme files in `assets/themes`, each with a light and a dark appearance: four popular editor
+  themes (Dracula, GitHub, Gruvbox and Atom's One), with their syntax colors; four made for
   OxideMerge (Paper, Slate, Ocean and Lavender); two color-blind friendly ones, Blue & Orange for
   red-green and Teal & Rose for blue-yellow color blindness, checked under simulated color
-  blindness; 11 converted from `sourcegit-org/sourcegit-theme` (MIT); and five from the KDE
+  blindness; 11 converted from `sourcegit-org/sourcegit-theme` (MIT), with syntax colors from
+  their own palettes added to Catppuccin Mocha, Nord, Solarized and Tokyo Night; and five from the KDE
   Plasma color schemes (Breeze, Breeze Classic, Oxygen, Oxygen Cold and Zion), with readability
-  fixes to some diff colors. `assets/themes/README.md` credits the sources.
+  fixes to some diff colors. `assets/themes/README.md` credits the sources. The release packages
+  carry them, in a `themes` folder beside the program (the Windows .zip and Linux .tar.gz), the
+  `Themes` folder of the macOS disk image, and `usr/share/oxidemerge/themes` in the AppImage
+  (taken out with `--appimage-extract 'usr/share/oxidemerge/themes/*'`).
 - The theme editor imports SourceGit theme files, such as those of `sourcegit-org/sourcegit-theme`,
   into the light or dark appearance their window color calls for.
 - *Use the KDE Plasma color scheme* (Options → General, on Linux or where `kdeglobals` exists)

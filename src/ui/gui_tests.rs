@@ -5987,17 +5987,325 @@ fn theme_and_language_follow_the_settings() {
 }
 
 #[test]
+fn settings_defaults_preserve_saved_workspaces_session_data_and_themes() {
+    let mut gui = Gui::start("settings_defaults_data", None);
+    gui.app.track_session = false;
+    let tab = crate::config::SessionTab {
+        paths: vec!["left.txt".into(), "right.txt".into()],
+        ..Default::default()
+    };
+    gui.app.cfg.session = vec![tab.clone(), tab.clone()];
+    gui.app.cfg.session_active = 1;
+    gui.app.cfg.workspaces = vec![crate::config::Workspace {
+        name: "Saved comparison".into(),
+        tabs: vec![tab],
+    }];
+    gui.app.cfg.recent_remotes = vec![crate::config::RecentRemote {
+        host: "example.invalid".into(),
+        ..Default::default()
+    }];
+    gui.app.cfg.rules_migrated = true;
+    gui.app.cfg.tab_size = 8;
+    gui.app.cfg.light_colors.name = "Custom Light".into();
+    gui.app.cfg.dark_colors.name = "Custom Dark".into();
+    gui.app
+        .cfg
+        .light_colors
+        .ui
+        .insert("surface".into(), "#EEEEEE".into());
+    gui.app
+        .cfg
+        .dark_colors
+        .ui
+        .insert("surface".into(), "#222222".into());
+    let before = gui.app.cfg.clone();
+    gui.app.open_options(OptTab::General);
+    gui.settle();
+    gui.click(tr("btn.defaults"));
+    gui.click(tr("btn.ok"));
+    let cfg = &gui.app.cfg;
+    assert_eq!(cfg.tab_size, Config::default().tab_size);
+    assert_eq!(cfg.workspaces, before.workspaces);
+    assert_eq!(cfg.session, before.session);
+    assert_eq!(cfg.session_active, before.session_active);
+    assert_eq!(cfg.recent_remotes, before.recent_remotes);
+    assert_eq!(cfg.rules_migrated, before.rules_migrated);
+    assert_eq!(cfg.light_colors, before.light_colors);
+    assert_eq!(cfg.dark_colors, before.dark_colors);
+}
+
+#[test]
+fn settings_pages_keep_independent_scroll_positions() {
+    let mut gui = Gui::start("settings_page_scroll", None);
+    gui.screen = egui::vec2(640.0, 400.0);
+    gui.app.open_options(OptTab::Compare);
+    gui.settle();
+    let compare_top = gui.widget(tr("opt.whitespace")).rect.top();
+    gui.click(tr("opt.tab_general"));
+    let font_top = gui.widget(tr("opt.font_size")).rect.top();
+    gui.events
+        .push(Event::PointerMoved(egui::pos2(320.0, 200.0)));
+    gui.events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -160.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    gui.frames(12);
+    assert!(
+        !gui.shows(tr("opt.font_size")) || gui.widget(tr("opt.font_size")).rect.top() < font_top
+    );
+    gui.click(tr("opt.tab_compare"));
+    assert_eq!(gui.widget(tr("opt.whitespace")).rect.top(), compare_top);
+}
+
+#[test]
+fn theme_color_lists_preserve_scroll_only_within_the_editor_session() {
+    let mut gui = Gui::start("theme_color_list_scroll", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.frames(20);
+    let first = gui.widget("chrome").rect;
+    gui.events.push(Event::PointerMoved(first.center()));
+    gui.events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -160.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    gui.frames(20);
+    let scrolled =
+        |gui: &Gui| !gui.shows("chrome") || gui.widget("chrome").rect.top() < first.top();
+    assert!(scrolled(&gui));
+    gui.click(tr("theme.section_diff"));
+    gui.click(tr("theme.section_ui"));
+    assert!(scrolled(&gui));
+    gui.click(tr("btn.cancel"));
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.frames(20);
+    assert_eq!(gui.widget("chrome").rect.top(), first.top());
+}
+
+#[test]
+fn theme_editor_reopens_at_the_top_after_scrolling() {
+    let mut gui = Gui::start("theme_editor_reopen_scroll", None);
+    gui.screen = egui::vec2(640.0, 400.0);
+    gui.app.cfg.high_contrast = true;
+    gui.app.cfg.kde_colors = true;
+    gui.app.open_theme_editor();
+    gui.frames(20);
+    let import_top = gui.widget(tr("theme.import")).rect.top();
+    gui.click(tr("theme.preview"));
+    gui.frames(20);
+    gui.events
+        .push(Event::PointerMoved(egui::pos2(320.0, 200.0)));
+    gui.events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -160.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    gui.frames(20);
+    assert!(
+        !gui.shows(tr("theme.import")) || gui.widget(tr("theme.import")).rect.top() < import_top
+    );
+    gui.click(tr("btn.cancel"));
+    gui.app.open_theme_editor();
+    gui.frames(20);
+    assert_eq!(gui.widget(tr("theme.import")).rect.top(), import_top);
+}
+
+#[test]
+fn theme_preview_follows_window_height_until_toggled() {
+    let mut gui = Gui::start("theme_preview_resize", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.frames(20);
+    let preview_gap = |gui: &Gui| {
+        gui.widget(tr("theme.section_ui")).rect.top()
+            - gui.widget(tr("theme.preview")).rect.bottom()
+    };
+    assert!(preview_gap(&gui) > 100.0);
+    gui.screen = egui::vec2(640.0, 400.0);
+    gui.frames(20);
+    assert!(preview_gap(&gui) < 40.0);
+    gui.click(tr("theme.preview"));
+    gui.frames(20);
+    assert!(preview_gap(&gui) > 100.0);
+    gui.screen = SCREEN;
+    gui.frames(20);
+    gui.screen = egui::vec2(640.0, 400.0);
+    gui.frames(20);
+    assert!(preview_gap(&gui) > 100.0);
+}
+
+#[test]
+fn settings_and_theme_actions_fit_at_the_minimum_window_size() {
+    let size = egui::vec2(640.0, 400.0);
+    let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(1.0);
+    for language in i18n::languages().iter().map(|l| l.code.clone()) {
+        let cfg = Config {
+            language: language.clone(),
+            ..config()
+        };
+        let mut gui = Gui::with_config("settings_minimum", cfg, None);
+        gui.screen = size;
+        for tab in OptTab::ALL
+            .map(|(tab, _, _)| tab)
+            .into_iter()
+            .chain([OptTab::Theme])
+        {
+            gui.app.open_options(tab);
+            gui.frames(4);
+            let dialog = popups(&gui)
+                .into_iter()
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+                .expect("settings dialog");
+            assert!(viewport.contains_rect(dialog), "{language}: {dialog:?}");
+            for label in [tr("btn.ok"), tr("btn.cancel")] {
+                assert!(
+                    gui.widgets
+                        .iter()
+                        .any(|w| named(w, label) && viewport.contains_rect(w.rect)),
+                    "{language}: {label}"
+                );
+            }
+            if tab == OptTab::Theme {
+                assert!(gui.shows(tr("theme.import")) && gui.shows(tr("theme.export")));
+                assert!(gui.shows(tr("theme.preview")));
+            }
+            gui.app.options_dlg = None;
+            gui.frames(2);
+        }
+    }
+}
+
+#[test]
+fn theme_editor_opens_from_general_and_returns_to_the_options_draft() {
+    let mut gui = Gui::start("theme_editor_from_general", None);
+    gui.app.open_options(OptTab::General);
+    let draft = &mut gui.app.options_dlg.as_mut().unwrap().cfg;
+    draft.theme = crate::config::ThemeMode::Light;
+    draft.tab_size = 8;
+    draft.high_contrast = true;
+    draft.color_blind_colors = true;
+    gui.settle();
+    gui.click(tr("theme.edit"));
+    assert!(gui.shows_text(tr("theme.editor")));
+    let (_, look) = gui.app.visuals_dark.unwrap();
+    assert!(look.high_contrast && look.color_blind);
+    assert!(!gui.app.stored_cfg().high_contrast);
+    assert!(!gui.app.stored_cfg().color_blind_colors);
+    gui.click(tr("theme.dark"));
+    gui.click(tr("btn.cancel"));
+    let dialog = gui.app.options_dlg.as_ref().unwrap();
+    assert!(matches!(dialog.tab, OptTab::General));
+    assert_eq!(dialog.cfg.theme, crate::config::ThemeMode::Light);
+    assert_eq!(dialog.cfg.tab_size, 8);
+
+    gui.click(tr("theme.edit"));
+    gui.click(tr("theme.dark"));
+    gui.click(tr("theme.keep_edits"));
+    let dialog = gui.app.options_dlg.as_ref().unwrap();
+    assert!(matches!(dialog.tab, OptTab::General));
+    assert_eq!(dialog.cfg.theme, crate::config::ThemeMode::Dark);
+    assert_eq!(dialog.cfg.tab_size, 8);
+}
+
+#[test]
+fn theme_editor_cancel_restores_the_system_theme_fallback() {
+    let mut gui = Gui::start("theme_system_fallback", None);
+    assert_eq!(gui.ctx.system_theme(), None);
+    gui.app.cfg.theme = crate::config::ThemeMode::System;
+    let original = gui.app.cfg.dark_mode;
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    gui.click_a(
+        accesskit::Role::RadioButton,
+        tr(if original {
+            "theme.light"
+        } else {
+            "theme.dark"
+        }),
+    );
+    assert_ne!(gui.app.cfg.dark_mode, original);
+    assert_eq!(gui.app.stored_cfg().dark_mode, original);
+    gui.click(tr("btn.cancel"));
+    assert_eq!(gui.app.cfg.theme, crate::config::ThemeMode::System);
+    assert_eq!(gui.app.cfg.dark_mode, original);
+}
+
+#[test]
 fn the_theme_editor_recolors_the_application_at_once_and_cancel_puts_it_back() {
     let mut gui = Gui::start("theme_editor", None);
     let built_in = gui.ctx.global_style().visuals.panel_fill;
     gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
     gui.settle();
-    assert!(gui.app.theme_editor.is_some());
+    let d = gui.app.options_dlg.as_ref().expect("the options dialog");
+    assert!(matches!(d.tab, OptTab::Theme));
+    assert!(d.theme.is_some());
     assert!(gui.shows(tr("theme.import")) && gui.shows(tr("theme.export")));
-    // Keys pressed in the editor are its own: the views behind it don't act on them.
     assert!(widgets::modal_open(&gui.ctx));
+    let hex = gui
+        .widgets
+        .iter()
+        .find(|w| w.label.starts_with('#'))
+        .map(|w| w.label.clone())
+        .expect("a color field");
+    gui.click(&hex);
+    gui.settle();
+    assert!(widgets::modal_open(&gui.ctx));
+    // A code that can't be read is said to be wrong when the field is left, not lost unsaid.
+    gui.key(CMD, Key::A);
+    gui.type_text("#12");
+    gui.settle();
+    gui.ctx.memory_mut(|m| m.stop_text_input());
+    gui.settle();
+    assert!(widgets::modal_open(&gui.ctx));
+    let bad = crate::ui::theme_file::ThemeError::BadColor {
+        key: "ui.chrome".into(),
+        value: "#12".into(),
+    };
+    assert!(gui.shows_text(&bad.to_string()), "no message for #12");
+    assert!(gui.shows(&hex), "the field shows its color again");
+    // So it is when another section is shown while the field has the focus: its row is gone.
+    gui.click(&hex);
+    gui.settle();
+    gui.key(CMD, Key::A);
+    gui.type_text("#34");
+    gui.settle();
+    assert!(gui.shows("#34"));
+    let syntax = gui
+        .widgets
+        .iter()
+        .find(|w| w.label.starts_with(tr("theme.section_syntax")))
+        .map(|w| w.label.clone())
+        .expect("the Syntax section");
+    gui.click(&syntax);
+    gui.settle();
+    let bad = crate::ui::theme_file::ThemeError::BadColor {
+        key: "ui.chrome".into(),
+        value: "#34".into(),
+    };
+    assert!(gui.shows_text(&bad.to_string()), "no message for #34");
+    let ui = gui
+        .widgets
+        .iter()
+        .find(|w| w.label.starts_with(tr("theme.section_ui")))
+        .map(|w| w.label.clone())
+        .expect("the UI section");
+    gui.click(&ui);
+    gui.settle();
+    assert!(
+        gui.shows(&hex),
+        "the field shows its color, not what was typed"
+    );
     // A changed color shows in the whole application at once, and is kept in the settings.
     gui.app
+        .options_dlg
+        .as_mut()
+        .unwrap()
         .cfg
         .light_colors
         .ui
@@ -6006,15 +6314,73 @@ fn the_theme_editor_recolors_the_application_at_once_and_cancel_puts_it_back() {
     let edited = egui::Color32::from_rgb(0xAB, 0xCD, 0xEF);
     assert_eq!(gui.ctx.global_style().visuals.panel_fill, edited);
     assert_eq!(theme::colors(false).text_bg, edited);
-    // Choosing the dark appearance in the editor switches the application to it.
+    // Choosing the dark appearance in the editor switches the application to it. A code left
+    // typed in the light one is said to be wrong, not lost unsaid.
+    gui.click(&hex);
+    gui.settle();
+    gui.key(CMD, Key::A);
+    gui.type_text("#56");
+    gui.settle();
     gui.click(tr("theme.dark"));
     gui.settle();
     assert!(gui.app.cfg.dark_mode);
+    let bad = crate::ui::theme_file::ThemeError::BadColor {
+        key: "ui.chrome".into(),
+        value: "#56".into(),
+    };
+    assert!(gui.shows_text(&bad.to_string()), "no message for #56");
+    assert!(
+        !gui.shows("#56"),
+        "the dark field doesn't show the light one's code"
+    );
     assert!(gui.ctx.global_style().visuals.dark_mode);
+    // The appearance changed from elsewhere while a code is typed: the field is left, so the
+    // keys typed next don't change the other appearance.
+    let chrome = gui
+        .app
+        .options_dlg
+        .as_ref()
+        .unwrap()
+        .cfg
+        .light_colors
+        .ui
+        .get("chrome")
+        .cloned();
+    let dark_hex = gui
+        .widgets
+        .iter()
+        .find(|w| w.label.starts_with('#'))
+        .map(|w| w.label.clone())
+        .expect("a color field");
+    gui.click(&dark_hex);
+    gui.settle();
+    gui.key(CMD, Key::A);
+    gui.type_text("#9");
+    gui.settle();
+    gui.app.options_dlg.as_mut().unwrap().cfg.theme = crate::config::ThemeMode::Light;
+    gui.settle();
+    assert!(!gui.app.cfg.dark_mode);
+    assert!(!widgets::typing(&gui.ctx), "the field is left");
+    gui.type_text("ABCDEF");
+    gui.settle();
+    assert_eq!(
+        gui.app
+            .options_dlg
+            .as_ref()
+            .unwrap()
+            .cfg
+            .light_colors
+            .ui
+            .get("chrome")
+            .cloned(),
+        chrome
+    );
+    gui.click(tr("theme.dark"));
+    gui.settle();
     // Cancel puts back the colors and the theme of before.
     gui.click(tr("btn.cancel"));
     gui.settle();
-    assert!(gui.app.theme_editor.is_none());
+    assert!(gui.app.options_dlg.is_none());
     assert!(gui.app.cfg.light_colors.is_default());
     assert_eq!(gui.app.cfg.theme, ThemeMode::Light);
     assert_eq!(gui.ctx.global_style().visuals.panel_fill, built_in);
@@ -6038,12 +6404,17 @@ fn ready_made_and_folder_themes_are_listed_and_load_with_their_colors_counted() 
     // The list is named by its tooltip for screen readers.
     gui.click(tr("theme.presets_tip"));
     gui.settle();
+    // The open list is the editor's: keys go to it.
+    assert!(widgets::modal_open(&gui.ctx));
     std::fs::remove_file(&file).unwrap();
     assert!(gui.shows("Gui Test Dusk"));
     for name in [
-        "Breeze",
         "Catppuccin Mocha",
+        "Dracula",
+        "GitHub",
+        "Gruvbox",
         "Nord",
+        "One",
         "Solarized",
         "Tokyo Night",
     ] {
@@ -6051,12 +6422,16 @@ fn ready_made_and_folder_themes_are_listed_and_load_with_their_colors_counted() 
     }
     gui.click("Nord");
     gui.settle();
-    assert_eq!(gui.app.cfg.light_colors.name, "Nord");
-    assert_eq!(gui.app.cfg.dark_colors.name, "Nord");
+    let d = gui.app.options_dlg.as_ref().unwrap();
+    assert_eq!(d.cfg.light_colors.name, "Nord");
+    assert_eq!(d.cfg.dark_colors.name, "Nord");
     assert!(gui.shows_text(&trf("theme.loaded_preset", &[("name", "Nord".into())])));
     // Each section says how many colors the theme sets.
     let set = gui
         .app
+        .options_dlg
+        .as_ref()
+        .unwrap()
         .cfg
         .light_colors
         .colors(crate::ui::theme_file::Section::Ui)
@@ -6085,17 +6460,24 @@ fn kde_plasma_colors_set_the_appearance_and_loading_them_gives_a_copy_to_edit() 
     assert!(gui.app.cfg.dark_colors.is_default());
     // Loading it into the editor makes it the edited dark theme and stops following KDE.
     gui.app.open_theme_editor();
-    let mut editor = gui.app.theme_editor.take().unwrap();
-    let (error, _) = editor.take(&mut gui.app.cfg, scheme, String::new());
-    gui.app.theme_editor = Some(editor);
-    assert!(!error && !gui.app.cfg.kde_colors);
-    assert_eq!(gui.app.cfg.dark_colors.name, "BreezeDark");
+    gui.settle();
+    let mut editor = gui.app.options_dlg.as_mut().unwrap().theme.take().unwrap();
+    let (error, _) = editor.take(
+        &mut gui.app.options_dlg.as_mut().unwrap().cfg,
+        scheme,
+        String::new(),
+    );
+    gui.app.options_dlg.as_mut().unwrap().theme = Some(editor);
+    let d = gui.app.options_dlg.as_ref().unwrap();
+    assert!(!error && !d.cfg.kde_colors);
+    assert_eq!(d.cfg.dark_colors.name, "BreezeDark");
     gui.settle();
     assert!(gui.app.kde.is_none());
     assert_eq!(gui.ctx.global_style().visuals.panel_fill, surface);
     // Turning KDE colors off without loading them puts back the theme of the settings.
-    gui.app.cfg.dark_colors = Default::default();
-    gui.app.cfg.theme = ThemeMode::Light;
+    let d = gui.app.options_dlg.as_mut().unwrap();
+    d.cfg.dark_colors = Default::default();
+    d.cfg.theme = ThemeMode::Light;
     gui.settle();
     assert_eq!(gui.ctx.global_style().visuals.panel_fill, built_in);
 }
@@ -9958,4 +10340,128 @@ right
         }
     }
     panic!("stepping stopped at {:?}", origin(&gui));
+}
+
+/// The Options dialog keeps its size from page to page, and while settings are searched, in a
+/// window of the usual size and in the smallest one.
+#[test]
+fn the_options_dialog_keeps_its_size_on_every_page() {
+    for screen in [SCREEN, egui::vec2(640.0, 400.0)] {
+        options_keep_their_size(screen);
+    }
+}
+
+fn options_keep_their_size(screen: egui::Vec2) {
+    let mut gui = Gui::start("options_size", None);
+    gui.screen = screen;
+    gui.app.open_options(OptTab::General);
+    gui.settle();
+    let corners = |gui: &Gui| {
+        let find = |label: &str| {
+            gui.widgets
+                .iter()
+                .find(|w| w.label == label)
+                .map(|w| w.rect)
+                .unwrap_or_else(|| panic!("no {label}"))
+        };
+        (find(tr("btn.ok")), find(tr("btn.defaults")))
+    };
+    let first = corners(&gui);
+    for (t, _, key) in OptTab::ALL {
+        gui.app.options_dlg.as_mut().unwrap().tab = t;
+        gui.settle();
+        assert_eq!(corners(&gui), first, "{screen:?} {key}");
+    }
+    gui.app.options_dlg.as_mut().unwrap().search = "theme".into();
+    gui.settle();
+    assert_eq!(corners(&gui), first, "{screen:?} while searching");
+}
+
+/// The theme editor closes only by its own buttons: a click on the backdrop, as when a color
+/// picker is dismissed, or Escape keeps it open with its edits; and quitting keeps its colors.
+#[test]
+fn theme_editor_edits_survive_a_stray_click_escape_and_quitting() {
+    let mut gui = Gui::start("theme_editor_stray", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    gui.app
+        .options_dlg
+        .as_mut()
+        .unwrap()
+        .cfg
+        .light_colors
+        .ui
+        .insert("accent".into(), "#123456".into());
+    gui.settle();
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.settle();
+    assert!(
+        gui.shows_text(tr("theme.editor")),
+        "Escape keeps the editor open"
+    );
+    // A click in a corner of the window, on the backdrop.
+    let corner = egui::pos2(4.0, gui.screen.y - 4.0);
+    gui.click_at(corner);
+    gui.settle();
+    assert!(
+        gui.shows_text(tr("theme.editor")),
+        "a backdrop click keeps it open"
+    );
+    gui.app.take_theme_edits();
+    assert!(gui.app.options_dlg.is_none());
+    assert_eq!(
+        gui.app
+            .stored_cfg()
+            .light_colors
+            .ui
+            .get("accent")
+            .map(String::as_str),
+        Some("#123456"),
+        "quitting keeps the colors"
+    );
+}
+
+/// Options close with Escape but not with a click beside them, which would drop their draft and
+/// the theme edits kept in it.
+#[test]
+fn options_keep_their_draft_after_a_click_beside_them() {
+    let mut gui = Gui::start("options_backdrop", None);
+    gui.app.open_options(OptTab::General);
+    gui.app.options_dlg.as_mut().unwrap().cfg.tab_size = 8;
+    gui.settle();
+    gui.click_at(egui::pos2(4.0, gui.screen.y - 4.0));
+    gui.settle();
+    let d = gui.app.options_dlg.as_ref().expect("still open");
+    assert_eq!(d.cfg.tab_size, 8);
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.settle();
+    assert!(gui.app.options_dlg.is_none(), "Escape closes the options");
+}
+
+/// OK clicked while a hex code that can't be read is in its field keeps the editor open and says
+/// so, rather than drop the code unsaid.
+#[test]
+fn theme_editor_ok_waits_for_an_unreadable_code() {
+    let mut gui = Gui::start("theme_editor_ok_bad_code", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    let hex = gui
+        .widgets
+        .iter()
+        .find(|w| w.label.starts_with('#'))
+        .map(|w| w.label.clone())
+        .expect("a color field");
+    gui.click(&hex);
+    gui.key(CMD, Key::A);
+    gui.type_text("#12");
+    gui.settle();
+    gui.click(tr("btn.ok"));
+    let bad = crate::ui::theme_file::ThemeError::BadColor {
+        key: "ui.chrome".into(),
+        value: "#12".into(),
+    };
+    assert!(gui.shows_text(tr("theme.editor")), "the editor stays open");
+    assert!(gui.shows_text(&bad.to_string()), "no message for #12");
+    gui.click(tr("btn.ok"));
+    assert!(gui.app.options_dlg.is_none(), "a second OK closes it");
 }

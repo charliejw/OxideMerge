@@ -1402,11 +1402,10 @@ const INDENT: f32 = 14.0;
 /// The syntax color `key` (see [`crate::ui::theme_file::SYNTAX_KEYS`]) the theme in use sets for
 /// the appearance of `colors`, if it sets one.
 fn syntax_color(colors: &theme::Colors, key: &str) -> Option<Color32> {
-    let dark = colors.text_bg.r() < 128;
     let i = crate::ui::theme_file::SYNTAX_KEYS
         .iter()
         .position(|k| *k == key)?;
-    theme::syntax_colors(dark)[i]
+    theme::syntax_colors(colors.dark)[i]
 }
 
 /// The color a scalar of type `tag` is written in, as editors color JSON: strings, numbers,
@@ -1423,8 +1422,7 @@ fn value_color(tag: &str, colors: &theme::Colors, text: Color32) -> Color32 {
     if let Some(c) = key.and_then(|k| syntax_color(colors, k)) {
         return c;
     }
-    let dark = colors.text_bg.r() < 128;
-    let rgb = match (tag, dark) {
+    let rgb = match (tag, colors.dark) {
         ("string", true) => (0x7e, 0xe7, 0x87),
         ("string", false) => (0x1a, 0x7f, 0x37),
         ("number", true) => (0x79, 0xc0, 0xff),

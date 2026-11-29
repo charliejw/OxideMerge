@@ -59,6 +59,29 @@
       "location_bg": "#E6E9EF",
       "viewport": "#4E62E0",
       "table_grid": "#E6E8EC"
+    },
+    "syntax": {
+      "attribute": "#9A6214",
+      "boolean": "#BC4A08",
+      "comment": "#6C6E80",
+      "constant": "#BC4A08",
+      "emphasis": "#D20F39",
+      "emphasis.strong": "#D20F39",
+      "function": "#1E65F3",
+      "keyword": "#8839EF",
+      "link_uri": "#9A6154",
+      "number": "#BC4A08",
+      "operator": "#0377A5",
+      "property": "#5868C3",
+      "punctuation": "#6C6E80",
+      "string": "#337E22",
+      "string.escape": "#A4538E",
+      "string.regex": "#A4538E",
+      "string.special": "#137B81",
+      "tag": "#1E65F3",
+      "title": "#1E65F3",
+      "type": "#9A6214",
+      "variable": "#4C4F69"
     }
   },
   "dark": {
@@ -119,6 +142,29 @@
       "location_bg": "#1E1E2E",
       "viewport": "#A9B6FF",
       "table_grid": "#34363C"
+    },
+    "syntax": {
+      "attribute": "#F9E2AF",
+      "boolean": "#FAB387",
+      "comment": "#A0A5BB",
+      "constant": "#FAB387",
+      "emphasis": "#F38BA8",
+      "emphasis.strong": "#F38BA8",
+      "function": "#89B4FA",
+      "keyword": "#CBA6F7",
+      "link_uri": "#F5E0DC",
+      "number": "#FAB387",
+      "operator": "#89DCEB",
+      "property": "#B4BEFE",
+      "punctuation": "#A0A5BB",
+      "string": "#A6E3A1",
+      "string.escape": "#F5C2E7",
+      "string.regex": "#F5C2E7",
+      "string.special": "#94E2D5",
+      "tag": "#89B4FA",
+      "title": "#89B4FA",
+      "type": "#F9E2AF",
+      "variable": "#CDD6F4"
     }
   }
 }

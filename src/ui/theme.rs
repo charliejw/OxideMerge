@@ -338,6 +338,8 @@ pub struct Colors {
     pub viewport: Color32,
     pub table_grid: Color32,
     pub ui: Palette,
+    /// Whether these are the colors of the dark appearance.
+    pub dark: bool,
 }
 
 pub fn colors(dark: bool) -> Colors {
@@ -481,6 +483,7 @@ pub(crate) fn readable(col: Color32, text: Color32, bg: Color32, min: f32) -> Co
 fn base_colors(dark: bool, ui: Palette) -> Colors {
     if dark {
         Colors {
+            dark,
             diff: rgb(0x223449),
             diff_sel: rgb(0x2D4966),
             added: rgb(0x233C2B),
@@ -513,6 +516,7 @@ fn base_colors(dark: bool, ui: Palette) -> Colors {
         }
     } else {
         Colors {
+            dark,
             diff: rgb(0xE1EFFF),
             diff_sel: rgb(0xC4DEFF),
             added: rgb(0xE6F5D4),

@@ -5066,14 +5066,19 @@ The unpacker plugins (see <<unpackers>>).
 === Custom theme colors
 
 The theme editor changes the colors of the light and dark themes. To open it, choose *View → Theme →
-Edit theme colors...*, or click *Edit theme colors...* next to *Theme* in *Options → General*.
+Edit theme colors...*, click *Edit theme colors...* next to *Theme* in *Options → General*, or
+run *Edit theme colors...* from the command palette.
+
+.The theme editor over a comparison, which shows its colors as they are edited
+image::theme-editor.png[The theme editor with its sample comparison and the Interface colors]
 
 The editor works on one appearance at a time. Choose *Light* or *Dark* at the top: the whole
 application switches to that appearance, so every change you make shows at once in the open
 comparisons, the menus and the dialogs. While *Use the KDE Plasma color scheme* is on, the KDE
 scheme decides the appearance, so the choice only picks which appearance you edit. A sample comparison in the editor shows unchanged, removed,
 added, changed, moved and conflicting lines, a missing line and a search hit in the current colors,
-with its code highlighted in the current syntax colors.
+with its code highlighted in the current syntax colors. Click *Comparison preview* to hide or show
+it; it starts hidden when the window is short, to leave room for the colors.
 
 The colors are in three groups:
 
@@ -5095,21 +5100,26 @@ Click a color to pick it, or type its code as `#RRGGBB`, or `#RRGGBBAA` for a co
 opaque. Colors you change are shown in bold with a dot after their name, and each group's tab says
 how many of its colors are set, as in *Interface · 3*. The reset button at the right of a color
 puts back its built-in value, and *Reset all* puts back every built-in color of both the light and the dark appearance.
-Type in the filter field to find a color by name; a filter that matches no color says so. The list
-grows with the editor window, so a taller window shows more colors. Give the theme a *Name* to use when you export
+Type in the filter field to find a color by name; a filter that matches no color says so. The editor
+scrolls when the window is too short to show it all. Give the theme a *Name* to use when you export
 it; the light and dark appearances share it.
 
 *Themes* lists the themes you can load with a click. First the ready-made ones built into
-OxideMerge: *Breeze*, *Catppuccin Mocha*, *Nord*, *Solarized* and *Tokyo Night* (see _Theme files_
-for their sources). Then the theme files of the themes folder (see _Themes folder_). Each is
+OxideMerge, eight popular editor themes: *Catppuccin Mocha*, *Dracula*, *GitHub*, *Gruvbox*, *Nord*,
+*One*, *Solarized* and *Tokyo Night* (see _Theme files_ for their sources). Then the theme files of the themes folder (see _Themes folder_). Each is
 listed with a strip of its colors in the appearance you edit (background, text, accent, removed
 and added lines), and the one loaded is marked. Loading a theme sets the appearances it has, as
 *Import...* does; use it as it is, or edit it further. It also turns off *Use the KDE Plasma
 color scheme*, so that it shows.
 
-The colors are saved with the other settings as you change them. *Done*, or closing the window,
-keeps them; *Cancel* puts back the colors and the theme that were in use when you opened the editor.
-*Reset to defaults* in the options also removes them.
+*OK* keeps the colors and saves them with the other settings; *Cancel* puts back the colors and
+the theme that were in use when you opened the editor. Opened from *Options → General*, the editor
+has *Keep theme edits* in place of *OK*: it returns to the options with the colors in their draft,
+which the options' own *OK* saves, and *Cancel* returns to them as they were. The editor closes
+only with these buttons, so a click beside it or Escape doesn't lose your edits; the options don't
+close with a click beside them either. *OK* waits while a color code that can't be read is in its
+field, and says so. If OxideMerge is closed while the editor is open, its colors are kept. *Reset to defaults* in the
+options keeps the theme colors.
 
 When *Color-blind friendly diff colors* or *High contrast* is on, those settings are applied on top
 of the theme colors and replace some of them, so that they always take effect. The editor shows a
@@ -5160,8 +5170,13 @@ light appearance, the dark one, or both:
   repository. Exported files have it, so editors such as VS Code complete the color names and
   mark mistakes as you type; OxideMerge itself ignores it.
 
-The `assets/themes` folder of the OxideMerge source repository holds 22 theme files to import or to
-start from. Each holds a light and a dark appearance, so importing one sets both:
+The `assets/themes` folder of the OxideMerge source repository holds 26 theme files to import or to
+start from. The release packages carry them too: in the `themes` folder beside `oxidemerge.exe` in
+the Windows .zip and beside the program in the Linux .tar.gz, in the `Themes` folder of the macOS
+disk image, and in `usr/share/oxidemerge/themes` inside the AppImage. The AppImage's are not on
+the disk until taken out: `./oxidemerge-<version>-linux-x64.AppImage --appimage-extract
+'usr/share/oxidemerge/themes/*'` puts them in `squashfs-root/usr/share/oxidemerge/themes` in the
+current folder. Each holds a light and a dark appearance, so importing one sets both:
 
 * Themes made for OxideMerge: *Paper* (warm, sepia), *Slate* (neutral grey), *Ocean* (mint and deep
   blue) and *Lavender* (lavender and graphite). Their text keeps a contrast of at least 4.5:1 on
@@ -5173,9 +5188,13 @@ start from. Each holds a light and a dark appearance, so importing one sets both
   differ in lightness, and a test checks that they stay apart under simulated color blindness.
   Unlike *Color-blind friendly diff colors*, which changes the diff colors of any theme, these are
   complete themes you can edit further.
+* Popular editor themes, made from each one's published colors with both its light and dark
+  version: *Dracula* (Alucard and Dracula), *GitHub* (GitHub Light and GitHub Dark), *Gruvbox* and
+  *One* (Atom's One Light and One Dark). They color highlighted code as the originals do.
 * Themes converted from the SourceGit theme collection that have a light and a dark version, such
   as Nord, Solarized, Catppuccin and Tokyo Night. The Catppuccin and Eldritch dark themes each come
-  with the light theme of their family.
+  with the light theme of their family. SourceGit themes have no syntax colors: Catppuccin
+  Mocha, Nord, Solarized and Tokyo Night have their own, from each theme's palette.
 * Themes converted from the KDE Plasma color schemes: *Breeze*, *Breeze Classic*, *Oxygen*,
   *Oxygen Cold* and *Zion*.
 

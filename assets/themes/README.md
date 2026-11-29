@@ -7,9 +7,11 @@ importing it sets both. The format is described in the user guide, under *Custom
 
 The release packages carry these files: in a `themes` folder beside the program in the Windows
 .zip and the Linux .tar.gz, in the `Themes` folder of the macOS disk image, and in
-`usr/share/oxidemerge/themes` inside the AppImage.
+`usr/share/oxidemerge/themes` inside the AppImage. To take the AppImage's out, run it with
+`--appimage-extract 'usr/share/oxidemerge/themes/*'`: they land in
+`squashfs-root/usr/share/oxidemerge/themes` in the current folder.
 
-`breeze.json`, `catppuccin-mocha.json`, `dracula.json`, `github.json`, `gruvbox.json`, `nord.json`,
+`catppuccin-mocha.json`, `dracula.json`, `github.json`, `gruvbox.json`, `nord.json`,
 `one.json`, `solarized.json` and `tokyo-night.json` are also built into OxideMerge, under **Themes** in the theme editor; the notices below
 apply to those copies too.
 
@@ -22,11 +24,13 @@ keeps at least 4.5:1 contrast on every diff line color.
 | File | Light | Dark | Palette from |
 |------|-------|------|--------------|
 | `dracula.json` | Alucard | Dracula | [Dracula](https://draculatheme.com/spec) (MIT, Dracula Theme) |
-| `github.json` | GitHub Light | GitHub Dark | [primer/github-vscode-theme](https://github.com/primer/github-vscode-theme) (MIT, GitHub Inc.) |
+| `github.json` | GitHub Light | GitHub Dark | [primer/github-vscode-theme](https://github.com/primer/github-vscode-theme) (MIT, Primer) |
 | `gruvbox.json` | Gruvbox Light | Gruvbox Dark | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) (MIT, Pavel Pertsev) |
 | `one.json` | One Light | One Dark | [Atom](https://github.com/atom/atom) `one-light-syntax` and `one-dark-syntax` (MIT, GitHub Inc.) |
 
 One's comments and line numbers are a little stronger than Atom's, to read at 3:1.
+
+Their copyright and license notices are in `LICENSE-popular-themes.txt`.
 
 ## OxideMerge themes
 
@@ -64,6 +68,13 @@ Light and dark versions of the same theme were put in one file and renamed; Sour
 without a counterpart of the other appearance are not included. Missing colors were filled in
 from the others, and diff line colors were made lighter or darker where text on them was hard to
 read. Otherwise the themes look as their authors made them.
+
+SourceGit themes have no syntax colors. Those of `catppuccin-mocha.json`, `nord.json`,
+`solarized.json` and `tokyo-night.json`, built into OxideMerge, were added from each theme's
+published palette: Catppuccin's style guide (Latte and Mocha), Nord's, Solarized's and Tokyo
+Night's (Light and Night). Nord has no light version, so its light appearance uses darker shades
+of the same hues. Colors that read at less than 3:1 on the code background or a diff line color
+were made darker or lighter, keeping their hue. Their notices are in `LICENSE-popular-themes.txt`.
 
 | File | Light, from | Dark, from |
 |------|-------------|------------|
