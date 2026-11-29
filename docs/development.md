@@ -305,20 +305,23 @@ Release tags and manual runs with `packages` build and check these packages:
   Following AppImage's excludelist, they leave out glibc, libstdc++ and the base X11 and Wayland
   client libraries (`libX11`, `libX11-xcb`, `libxcb`, `libwayland-client`), which every system with
   a display has. Each carries AppStream metadata (`assets/oxidemerge.appdata.xml`) for software
-  centres and AppImageHub. Both processor types are checked on Ubuntu 22.04, AlmaLinux 8 and
-  AlmaLinux 8.4 with only those base libraries installed: library loading, command-line behavior
-  and window start. On Ubuntu, the window start is checked again with the system's `libxkbcommon`
-  but not `libxkbcommon-x11`, and the desktop file and AppStream metadata are validated. AlmaLinux 8.4, from its vault, has Mesa 20.3, so the window start there checks the
-  glutin patch below with the software renderer; the job fails if its Mesa is 21 or newer. Each
-  AppImage carries update information for GitHub releases, and its `.AppImage.zsync` file is
-  published beside it, so AppImageUpdate can update it; the test checks both. A release follows
-  `latest`, the release GitHub marks as latest; the release job marks a release as latest only
-  when it is the highest stable version (`scripts/release-latest.sh`, whose cases
-  `scripts/release-latest.sh --test` checks), so a patch for an older line never moves users
-  down. After publishing, each release job sets the mark again to the highest stable version, so
-  two release jobs at the same time end with it right; this also replaces a mark set by hand on
-  GitHub. If that step still fails after its retries, set the mark by hand, with the repository
-  and the highest stable tag:
+  centres and AppImageHub; when the window cannot open because the system lacks the base libraries,
+  OxideMerge names the packages to install (AppRun tells it which are missing). Both processor types
+  are checked on Ubuntu 22.04, AlmaLinux 8 and AlmaLinux 8.4: first, without the base libraries,
+  that the window start names the packages to install and the command line does not; then library
+  loading and command-line behavior with only those base libraries installed, then window start with
+  Xvfb and Mesa added. On Ubuntu, the window start is checked again with the system's `libxkbcommon`
+  but not `libxkbcommon-x11`, and the desktop file and AppStream metadata are validated. AlmaLinux
+  8.4, from its vault, has Mesa 20.3, so the window start there checks the glutin patch below with
+  the software renderer; the job fails if its Mesa is 21 or newer. Each AppImage carries update
+  information for GitHub releases, and its `.AppImage.zsync` file is published beside it, so
+  AppImageUpdate can update it; the test checks both. A release follows `latest`, the release GitHub
+  marks as latest; the release job marks a release as latest only when it is the highest stable
+  version (`scripts/release-latest.sh`, whose cases `scripts/release-latest.sh --test` checks), so a
+  patch for an older line never moves users down. After publishing, each release job sets the mark
+  again to the highest stable version, so two release jobs at the same time end with it right; this
+  also replaces a mark set by hand on GitHub. If that step still fails after its retries, set the
+  mark by hand, with the repository and the highest stable tag:
 
   ```sh
   repo=kuopinghsu/OxideMerge tag=v0.9.11

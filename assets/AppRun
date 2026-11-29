@@ -4,11 +4,12 @@
 # The AppImage carries the libraries OxideMerge loads at runtime, each in a
 # folder of its own under usr/lib/oxidemerge, apart from glibc, libstdc++, the
 # OpenGL driver, and the base X11 and Wayland client libraries that every
-# system with a display has. Only the folders of libraries the system lacks
-# go on the library path, so the system's own copies, which match its display setup,
-# come first, and programs OxideMerge starts, such as a browser for web page
-# screenshots or an unpacker, are not handed libraries that differ from the
-# system's.
+# system with a display has. Only the folders of libraries the system lacks go
+# on the library path, so the system's own copies, which match its display
+# setup, come first. Programs OxideMerge starts, such as a browser for web page
+# screenshots or an unpacker, inherit that path, so they get a bundled library
+# only where the system lacks it, or where the family rule below takes the
+# bundled libxkbcommon alongside the bundled libxkbcommon-x11.
 
 here=$(dirname "$(readlink -f "$0")")
 
@@ -49,6 +50,57 @@ for dir in "$here"/usr/lib/oxidemerge/*/; do
         bundled=$bundled${bundled:+:}$dir
     fi
 done
+# The base display libraries are not bundled. When no display the session names has all of
+# its own, OxideMerge is told which are missing; if its window then fails to open, it says which
+# packages to install. The command line and reports need none of them, so they say nothing.
+# Besides the ldconfig cache, the folders on LD_LIBRARY_PATH count, as on NixOS, when the
+# library there is a 64-bit ELF file for this image's processor (not a 32-bit or foreign copy).
+case $abi in
+    AArch64) machine=183 ;;
+    *) machine=62 ;;
+esac
+elf_matches() {
+    [ "$(od -An -tu1 -j4 -N1 "$1" 2>/dev/null | tr -d ' ')" = 2 ] &&
+        [ "$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' ')" = "$machine" ]
+}
+found() {
+    has "$1" && return 0
+    old_ifs=$IFS
+    IFS=:
+    for d in ${LD_LIBRARY_PATH:-}; do
+        if [ -n "$d" ] && [ -f "$d/$1" ] && elf_matches "$d/$1"; then
+            IFS=$old_ifs
+            return 0
+        fi
+    done
+    IFS=$old_ifs
+    return 1
+}
+# Under WSLg OxideMerge uses X11 (wslg_event_loop_builder in src/main.rs), so only X11 counts.
+wayland_display=${WAYLAND_DISPLAY:-}
+if [ -f /mnt/wslg/versions.txt ] && [ -n "${DISPLAY:-}" ] &&
+    [ "${OXIDEMERGE_WSLG_WAYLAND:-}" != 1 ]; then
+    wayland_display=
+fi
+unset OXIDEMERGE_MISSING_DISPLAY_LIBS
+missing_x11=
+missing_wayland=
+if [ -n "$installed" ]; then
+    if [ -n "${DISPLAY:-}" ]; then
+        for lib in libX11.so.6 libX11-xcb.so.1 libxcb.so.1; do
+            found "$lib" || missing_x11="$missing_x11 $lib"
+        done
+    fi
+    if [ -n "$wayland_display" ]; then
+        found libwayland-client.so.0 || missing_wayland=" libwayland-client.so.0"
+    fi
+    if { [ -z "${DISPLAY:-}" ] || [ -n "$missing_x11" ]; } &&
+        { [ -z "$wayland_display" ] || [ -n "$missing_wayland" ]; } &&
+        [ -n "$missing_x11$missing_wayland" ]; then
+        missing="$missing_x11$missing_wayland"
+        export OXIDEMERGE_MISSING_DISPLAY_LIBS="${missing# }"
+    fi
+fi
 if [ -n "$bundled" ]; then
     export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$bundled"
 fi

@@ -5987,6 +5987,120 @@ fn theme_and_language_follow_the_settings() {
 }
 
 #[test]
+fn the_theme_editor_recolors_the_application_at_once_and_cancel_puts_it_back() {
+    let mut gui = Gui::start("theme_editor", None);
+    let built_in = gui.ctx.global_style().visuals.panel_fill;
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    assert!(gui.app.theme_editor.is_some());
+    assert!(gui.shows(tr("theme.import")) && gui.shows(tr("theme.export")));
+    // Keys pressed in the editor are its own: the views behind it don't act on them.
+    assert!(widgets::modal_open(&gui.ctx));
+    // A changed color shows in the whole application at once, and is kept in the settings.
+    gui.app
+        .cfg
+        .light_colors
+        .ui
+        .insert("surface".into(), "#ABCDEF".into());
+    gui.settle();
+    let edited = egui::Color32::from_rgb(0xAB, 0xCD, 0xEF);
+    assert_eq!(gui.ctx.global_style().visuals.panel_fill, edited);
+    assert_eq!(theme::colors(false).text_bg, edited);
+    // Choosing the dark appearance in the editor switches the application to it.
+    gui.click(tr("theme.dark"));
+    gui.settle();
+    assert!(gui.app.cfg.dark_mode);
+    assert!(gui.ctx.global_style().visuals.dark_mode);
+    // Cancel puts back the colors and the theme of before.
+    gui.click(tr("btn.cancel"));
+    gui.settle();
+    assert!(gui.app.theme_editor.is_none());
+    assert!(gui.app.cfg.light_colors.is_default());
+    assert_eq!(gui.app.cfg.theme, ThemeMode::Light);
+    assert_eq!(gui.ctx.global_style().visuals.panel_fill, built_in);
+}
+
+#[test]
+fn ready_made_and_folder_themes_are_listed_and_load_with_their_colors_counted() {
+    let mut gui = Gui::start("theme_presets", None);
+    gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
+    gui.settle();
+    // A theme file put in the themes folder while the editor is open is listed when the list
+    // opens.
+    let dir = crate::ui::theme_folder::dir().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("gui-test-{}.json", std::process::id()));
+    std::fs::write(
+        &file,
+        r##"{"name": "Gui Test Dusk", "light": {}, "dark": {"ui": {"surface": "#202020"}}}"##,
+    )
+    .unwrap();
+    // The list is named by its tooltip for screen readers.
+    gui.click(tr("theme.presets_tip"));
+    gui.settle();
+    std::fs::remove_file(&file).unwrap();
+    assert!(gui.shows("Gui Test Dusk"));
+    for name in [
+        "Breeze",
+        "Catppuccin Mocha",
+        "Nord",
+        "Solarized",
+        "Tokyo Night",
+    ] {
+        assert!(gui.shows(name), "{name} is not listed");
+    }
+    gui.click("Nord");
+    gui.settle();
+    assert_eq!(gui.app.cfg.light_colors.name, "Nord");
+    assert_eq!(gui.app.cfg.dark_colors.name, "Nord");
+    assert!(gui.shows_text(&trf("theme.loaded_preset", &[("name", "Nord".into())])));
+    // Each section says how many colors the theme sets.
+    let set = gui
+        .app
+        .cfg
+        .light_colors
+        .colors(crate::ui::theme_file::Section::Ui)
+        .len();
+    assert!(set > 0);
+    assert!(gui.shows_text(&format!("{} · {set}", tr("theme.section_ui"))));
+}
+
+#[test]
+fn kde_plasma_colors_set_the_appearance_and_loading_them_gives_a_copy_to_edit() {
+    let mut gui = Gui::start("kde_colors", None);
+    let built_in = gui.ctx.global_style().visuals.panel_fill;
+    let scheme = crate::ui::theme_import::kde(
+        "[Colors:Window]\nBackgroundNormal=32,35,38\nForegroundNormal=252,252,252\n\
+         [General]\nColorScheme=BreezeDark\n",
+    )
+    .unwrap();
+    // The scheme is dark although the theme is Light, and its colors are used.
+    gui.app.cfg.kde_colors = true;
+    gui.app.kde = Some((None, Some(scheme.clone())));
+    gui.settle();
+    assert!(gui.app.cfg.dark_mode);
+    let surface = egui::Color32::from_rgb(32, 35, 38);
+    assert_eq!(gui.ctx.global_style().visuals.panel_fill, surface);
+    // The user's own dark colors are left as they were.
+    assert!(gui.app.cfg.dark_colors.is_default());
+    // Loading it into the editor makes it the edited dark theme and stops following KDE.
+    gui.app.open_theme_editor();
+    let mut editor = gui.app.theme_editor.take().unwrap();
+    let (error, _) = editor.take(&mut gui.app.cfg, scheme, String::new());
+    gui.app.theme_editor = Some(editor);
+    assert!(!error && !gui.app.cfg.kde_colors);
+    assert_eq!(gui.app.cfg.dark_colors.name, "BreezeDark");
+    gui.settle();
+    assert!(gui.app.kde.is_none());
+    assert_eq!(gui.ctx.global_style().visuals.panel_fill, surface);
+    // Turning KDE colors off without loading them puts back the theme of the settings.
+    gui.app.cfg.dark_colors = Default::default();
+    gui.app.cfg.theme = ThemeMode::Light;
+    gui.settle();
+    assert_eq!(gui.ctx.global_style().visuals.panel_fill, built_in);
+}
+
+#[test]
 fn patches_are_generated_and_applied_for_review() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -8546,7 +8660,17 @@ fn check_boxes_report_their_state() {
         unknown.is_empty(),
         "check boxes without a state: {unknown:?}"
     );
-    let first = &boxes[0];
+    // The accessibility tree lists them in no set order, and those low in the dialog may be
+    // scrolled out of sight: click the top one of the options' column.
+    let column = boxes
+        .iter()
+        .map(|w| w.rect.left())
+        .fold(f32::INFINITY, f32::min);
+    let first = boxes
+        .iter()
+        .filter(|w| w.rect.left() == column)
+        .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+        .unwrap();
     gui.click_at(first.rect.center());
     gui.frames(2);
     let now = gui

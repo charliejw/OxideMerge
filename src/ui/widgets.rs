@@ -775,8 +775,9 @@ pub fn search_edit(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Re
             .desired_width(width)
             .margin(margin),
     );
-    // The response covers only the text, inside the margin.
-    let r = resp.rect + margin;
+    // The response covers the whole field, margin included: the icon goes in the left margin and
+    // the clear button in the right one.
+    let r = resp.rect;
     let icon_rect =
         Rect::from_center_size(egui::pos2(r.left() + 15.0, r.center().y), Vec2::splat(14.0));
     icons::paint(ui.painter(), icon_rect, Icon::Search, p.text_dim);

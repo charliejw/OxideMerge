@@ -26,6 +26,9 @@ use crate::ui::folder_view::{FolderAction, FolderView};
 use crate::ui::image_view::ImageView;
 use crate::ui::palette::{Entry as PaletteEntry, Outcome as PaletteOutcome, Palette};
 use crate::ui::text_view::TextView;
+use crate::ui::theme_editor::ThemeEditor;
+use crate::ui::theme_file::{CustomTheme, Imported};
+use crate::ui::theme_import;
 use crate::ui::web_view::WebView;
 use crate::ui::widgets::{self, pal, Icon, Outcome};
 use crate::ui::{about, fonts, help, theme};
@@ -629,6 +632,8 @@ impl OptTab {
 const OPT_INDEX: &[(OptTab, &str)] = &[
     (OptTab::General, "menu.language"),
     (OptTab::General, "view.theme"),
+    (OptTab::General, "theme.edit"),
+    (OptTab::General, "theme.kde"),
     (OptTab::General, "opt.font_size"),
     (OptTab::General, "opt.tab_size"),
     (OptTab::General, "view.layout"),
@@ -3467,6 +3472,15 @@ pub struct OxideMergeApp {
     applied_lang: String,
     /// The dark mode and look the style was last built for.
     visuals_dark: Option<(bool, theme::Look)>,
+    /// The custom light and dark theme colors the style was last built with.
+    applied_colors: Option<(CustomTheme, CustomTheme)>,
+    /// The theme editor, while it is open.
+    theme_editor: Option<ThemeEditor>,
+    /// While the colors follow KDE Plasma: when `kdeglobals` last changed, and the color scheme
+    /// read from it then.
+    kde: Option<(Option<std::time::SystemTime>, Option<Imported>)>,
+    /// When `kdeglobals` was last looked at.
+    kde_checked: Option<f64>,
     allow_close: bool,
     /// When to try saving the settings again after saving them failed.
     settings_retry: Option<f64>,
@@ -4426,6 +4440,10 @@ impl OxideMergeApp {
             font_lang: lang,
             applied_lang,
             visuals_dark: None,
+            applied_colors: None,
+            theme_editor: None,
+            kde: None,
+            kde_checked: None,
             allow_close: false,
             settings_retry: None,
             shown_active: None,
@@ -7834,6 +7852,32 @@ impl OxideMergeApp {
 
     // ---------- commands ----------
 
+    /// While the colors follow KDE Plasma, reads its color scheme again whenever `kdeglobals`
+    /// changes, looking every two seconds.
+    fn follow_kde(&mut self, ctx: &egui::Context) {
+        if !self.cfg.kde_colors {
+            (self.kde, self.kde_checked) = (None, None);
+            return;
+        }
+        const EVERY: f64 = 2.0;
+        let now = ctx.input(|i| i.time);
+        if self.kde_checked.is_none_or(|t| now - t >= EVERY || now < t) {
+            self.kde_checked = Some(now);
+            let changed = theme_import::kdeglobals_changed();
+            if self.kde.as_ref().is_none_or(|(when, _)| *when != changed) {
+                self.kde = Some((changed, theme_import::kde_current()));
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(EVERY));
+    }
+
+    /// Opens the theme editor, or brings it back when it is open.
+    fn open_theme_editor(&mut self) {
+        if self.theme_editor.is_none() {
+            self.theme_editor = Some(ThemeEditor::new(&self.cfg));
+        }
+    }
+
     fn open_options(&mut self, tab: OptTab) {
         self.options_dlg = Some(OptionsDialog {
             cfg: self.cfg.clone(),
@@ -11074,6 +11118,7 @@ impl OxideMergeApp {
             m.item(ui, Cmd::ZoomOut);
             m.item(ui, Cmd::ZoomReset);
         });
+        let mut edit_theme = false;
         submenu(ui, tr("view.theme"), |ui| {
             for mode in ThemeMode::ALL {
                 if widgets::menu_check(ui, cfg.theme == mode, tr(mode.key()), "").clicked() {
@@ -11081,7 +11126,15 @@ impl OxideMergeApp {
                     ui.close();
                 }
             }
+            ui.separator();
+            if ui.button(tr("theme.edit")).clicked() {
+                edit_theme = true;
+                ui.close();
+            }
         });
+        if edit_theme {
+            self.open_theme_editor();
+        }
         ui.separator();
         m.item(ui, Cmd::NextTab);
         m.item(ui, Cmd::PrevTab);
@@ -12345,6 +12398,7 @@ impl OxideMergeApp {
         let mut keep = true;
         let mut apply = false;
         let mut leave = false;
+        let mut edit_theme = false;
         let results = search_options(&d.search);
         let modal = egui::Modal::new(egui::Id::unique("options_dialog")).show(ctx, |ui| {
             ui.set_width(780.0);
@@ -12423,13 +12477,33 @@ impl OxideMergeApp {
                                                 );
                                             }
                                         });
-                                    egui::ComboBox::from_label(tr("view.theme"))
-                                        .selected_text(tr(c.theme.key()))
-                                        .show_ui(ui, |ui| {
-                                            for m in ThemeMode::ALL {
-                                                ui.selectable_value(&mut c.theme, m, tr(m.key()));
-                                            }
-                                        });
+                                    ui.horizontal(|ui| {
+                                        egui::ComboBox::from_label(tr("view.theme"))
+                                            .selected_text(tr(c.theme.key()))
+                                            .show_ui(ui, |ui| {
+                                                for m in ThemeMode::ALL {
+                                                    ui.selectable_value(
+                                                        &mut c.theme,
+                                                        m,
+                                                        tr(m.key()),
+                                                    );
+                                                }
+                                            });
+                                        if widgets::ghost_icon_button(
+                                            ui,
+                                            Icon::Palette,
+                                            tr("theme.edit"),
+                                        )
+                                        .on_hover_text(tr("theme.edit_tip"))
+                                        .clicked()
+                                        {
+                                            edit_theme = true;
+                                        }
+                                    });
+                                    if cfg!(target_os = "linux") || theme_import::kde_available() {
+                                        ui.checkbox(&mut c.kde_colors, tr("theme.kde"))
+                                            .on_hover_text(tr("theme.kde_tip"));
+                                    }
                                     ui.add(
                                         egui::Slider::new(&mut c.font_size, 8.0..=32.0)
                                             .text(tr("opt.font_size")),
@@ -12722,6 +12796,12 @@ impl OxideMergeApp {
         if (leave || modal.should_close()) && may_leave_rule_edit(&mut d) {
             keep = false;
         }
+        // The editor shows its colors in the application at once, so the options are applied
+        // first, as OK does.
+        if edit_theme {
+            apply = true;
+            keep = false;
+        }
         if apply && d.rule_edit.as_ref().is_some_and(RuleEdit::changed) && !save_rule_edit(&mut d) {
             apply = false;
             keep = true;
@@ -12751,6 +12831,9 @@ impl OxideMergeApp {
             }
         } else if keep {
             self.options_dlg = Some(d);
+        }
+        if edit_theme && self.options_dlg.is_none() {
+            self.open_theme_editor();
         }
     }
 
@@ -13546,13 +13629,38 @@ impl eframe::App for OxideMergeApp {
                 .system_theme()
                 .map_or(self.cfg.dark_mode, |t| t == egui::Theme::Dark),
         };
+        self.follow_kde(ctx);
+        // The KDE Plasma color scheme says whether it is light or dark.
+        if let Some((_, Some(kde))) = &self.kde {
+            self.cfg.dark_mode = kde.dark.is_some();
+        }
         let mut look = (self.cfg.dark_mode, theme::Look::of(&self.cfg));
         // Drawn in software or sent across the network, every frame of an animation costs a
         // full window drawn by the processor or sent as pixels: a jump to a difference far away
         // scrolls there over a dozen frames and can take seconds. Motion is reduced there, so
         // the jump takes one frame.
         look.1.reduce_motion |= floor.is_some();
-        if self.visuals_dark != Some(look) {
+        // The KDE scheme's colors stand in for those of its appearance; the colors of the
+        // settings stay as set, used when it is not.
+        let kde = match &self.kde {
+            Some((_, Some(kde))) => Some(kde),
+            _ => None,
+        };
+        let light = kde
+            .and_then(|k| k.light.as_ref())
+            .unwrap_or(&self.cfg.light_colors);
+        let dark = kde
+            .and_then(|k| k.dark.as_ref())
+            .unwrap_or(&self.cfg.dark_colors);
+        let colors_changed = self
+            .applied_colors
+            .as_ref()
+            .is_none_or(|(l, d)| l != light || d != dark);
+        if colors_changed {
+            theme::set_custom(light, dark);
+            self.applied_colors = Some((light.clone(), dark.clone()));
+        }
+        if self.visuals_dark != Some(look) || colors_changed {
             self.visuals_dark = Some(look);
             theme::apply(ctx, look.0, look.1);
         }
@@ -13609,6 +13717,7 @@ impl eframe::App for OxideMergeApp {
             || self.sync_recovery.is_some()
             || self.open_dlg.is_some()
             || self.options_dlg.is_some()
+            || self.theme_editor.is_some()
             || self.patch_dlg.is_some()
             || self.stats_dlg.is_some()
             || self.git_dlg.is_some()
@@ -13831,6 +13940,11 @@ impl eframe::App for OxideMergeApp {
         self.palette_ui(ctx);
         self.open_dialog(ctx);
         self.options_dialog(ctx);
+        if let Some(editor) = &mut self.theme_editor {
+            if !editor.show(ctx, &mut self.cfg) {
+                self.theme_editor = None;
+            }
+        }
         self.filters_dialog(ctx);
         self.patch_dialog(ctx);
         self.rule_dialog(ctx);

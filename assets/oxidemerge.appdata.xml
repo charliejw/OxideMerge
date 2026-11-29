@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- AppStream metadata for the Linux AppImage. scripts/package-appimage.sh installs it into
      usr/share/metainfo, named .appdata.xml as appdir-lint.sh looks for, and replaces <releases/>
-     with the version it packages. -->
+     with the version it packages; a build of a release tag takes its screenshots from that tag. -->
 <component type="desktop-application">
   <id>io.github.kuopinghsu.OxideMerge</id>
   <metadata_license>CC0-1.0</metadata_license>

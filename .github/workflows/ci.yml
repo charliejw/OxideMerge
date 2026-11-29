@@ -650,6 +650,28 @@ jobs:
             exit 1
           }
 
+      # The bare image has none of the base display client libraries yet. With a display named,
+      # the window cannot open, and OxideMerge should name what to install; the command line
+      # needs none of them and should not.
+      - name: Check the hint for missing display libraries
+        run: |
+          set -euo pipefail
+          status=0
+          DISPLAY=:1 squashfs-root/AppRun 2>window.err || status=$?
+          cat window.err
+          if [ "$status" != 2 ] || ! grep -q 'this system lacks libX11.so.6' window.err ||
+            ! grep -q 'libx11-6 libx11-xcb1 libxcb1' window.err; then
+            echo "::error::Without libX11, the window start should fail with status 2 and name the packages (status $status)"
+            exit 1
+          fi
+          printf 'one\n' > hint-a.txt
+          DISPLAY=:1 squashfs-root/AppRun --cli hint-a.txt hint-a.txt 2>cli.err
+          if grep -q 'this system lacks' cli.err; then
+            cat cli.err
+            echo "::error::The command line printed the missing-library hint"
+            exit 1
+          fi
+
       # The AppImage leaves out the base X11 and Wayland client libraries that every system with a
       # display has (scripts/package-appimage.sh). The bare image gets only those, so AppRun uses
       # every bundled library: with glibc and libstdc++ they must cover everything.
@@ -786,7 +808,20 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1280x800x24 >xvfb.log 2>&1 &
           xvfb=$!
-          sleep 3
+          for _ in $(seq 60); do
+            [ -e /tmp/.X11-unix/X99 ] && break
+            if ! kill -0 "$xvfb" 2>/dev/null; then
+              cat xvfb.log
+              echo "::error::Xvfb did not start"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ ! -e /tmp/.X11-unix/X99 ]; then
+            cat xvfb.log
+            echo "::error::Xvfb did not open display :99 within a minute"
+            exit 1
+          fi
           status=0
           DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 timeout 20 squashfs-root/AppRun || status=$?
           kill "$xvfb"
@@ -809,11 +844,25 @@ jobs:
             echo "::error::libxkbcommon-x11 is installed, so this would test nothing"
             exit 1
           fi
-          Xvfb :99 -screen 0 1280x800x24 >xvfb.log 2>&1 &
+          # A display of its own, so the previous step's Xvfb, or a lock it left, does not matter.
+          Xvfb :98 -screen 0 1280x800x24 >xvfb-xkb.log 2>&1 &
           xvfb=$!
-          sleep 3
+          for _ in $(seq 60); do
+            [ -e /tmp/.X11-unix/X98 ] && break
+            if ! kill -0 "$xvfb" 2>/dev/null; then
+              cat xvfb-xkb.log
+              echo "::error::Xvfb did not start"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ ! -e /tmp/.X11-unix/X98 ]; then
+            cat xvfb-xkb.log
+            echo "::error::Xvfb did not open display :98 within a minute"
+            exit 1
+          fi
           status=0
-          DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 timeout 20 squashfs-root/AppRun || status=$?
+          DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 timeout 20 squashfs-root/AppRun || status=$?
           kill "$xvfb"
           if [ "$status" != 124 ]; then
             echo "::error::OxideMerge quit with status $status within 20 seconds"

@@ -5,6 +5,7 @@ use crate::core::folder::FolderOptions;
 use crate::core::patch::PatchStyle;
 use crate::core::unpacker::Unpacker;
 use crate::core::web::WebMode;
+use crate::ui::theme_file::CustomTheme;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -286,6 +287,14 @@ pub struct Config {
     pub theme: ThemeMode,
     /// Whether the dark palette is in use; follows `theme`, and the system when it is `System`.
     pub dark_mode: bool,
+    /// Theme colors changed in the theme editor for the light appearance (none = built-in).
+    #[serde(skip_serializing_if = "CustomTheme::is_default")]
+    pub light_colors: CustomTheme,
+    /// Theme colors changed in the theme editor for the dark appearance (none = built-in).
+    #[serde(skip_serializing_if = "CustomTheme::is_default")]
+    pub dark_colors: CustomTheme,
+    /// Colors follow the KDE Plasma color scheme, and its light or dark appearance, instead.
+    pub kde_colors: bool,
     pub font_size: f32,
     pub tab_size: usize,
     pub diff: DiffOptions,
@@ -374,6 +383,9 @@ impl Default for Config {
             language: String::new(),
             theme: ThemeMode::System,
             dark_mode: false,
+            light_colors: CustomTheme::default(),
+            dark_colors: CustomTheme::default(),
+            kde_colors: false,
             font_size: 14.0,
             tab_size: 4,
             diff: DiffOptions::default(),
@@ -774,5 +786,29 @@ mod tests {
         assert_eq!(cfg.theme, ThemeMode::System);
         let cfg = Config::parse(r#"{"dark_mode": true, "theme": "System"}"#).unwrap();
         assert_eq!(cfg.theme, ThemeMode::System);
+    }
+
+    #[test]
+    fn edited_theme_colors_are_kept_and_damaged_ones_do_not_lose_the_settings() {
+        let mut cfg = Config::default();
+        cfg.dark_colors.name = "Dusk".into();
+        cfg.dark_colors
+            .ui
+            .insert("surface".into(), "#2A2B30".into());
+        cfg.light_colors
+            .diff
+            .insert("added".into(), "#DCEFD8".into());
+        let reopened = Config::parse(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(reopened, cfg);
+        // Unchanged themes are not written at all.
+        let plain = serde_json::to_string(&Config::default()).unwrap();
+        assert!(!plain.contains("light_colors") && !plain.contains("dark_colors"));
+        // A color that can't be read loses only itself.
+        let cfg = Config::parse(
+            r##"{"font_size": 18.0, "dark_colors": {"ui": {"surface": 3, "text": "#FFFFFF"}}}"##,
+        )
+        .unwrap();
+        assert_eq!(cfg.font_size, 18.0);
+        assert_eq!(cfg.dark_colors.ui.len(), 1);
     }
 }

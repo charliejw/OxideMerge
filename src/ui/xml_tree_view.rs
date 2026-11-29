@@ -948,7 +948,8 @@ impl XmlTreeView {
         match side {
             Side::Attr(n, a) => {
                 let attr = &doc.nodes[n].attrs[a];
-                job.append(&format!("@{}", attr.display), 0.0, fmt(dim, mono));
+                let name = syntax_color(colors, "attribute").unwrap_or(dim);
+                job.append(&format!("@{}", attr.display), 0.0, fmt(name, mono));
                 job.append(" = ", 0.0, fmt(dim, mono));
                 job.append(&quoted(&attr.value), 0.0, fmt(text, mono));
             }
@@ -956,7 +957,8 @@ impl XmlTreeView {
                 let node = &doc.nodes[n];
                 match node.kind {
                     XKind::Element => {
-                        job.append(&format!("<{}>", node.display), 0.0, fmt(text, mono));
+                        let tag = syntax_color(colors, "tag").unwrap_or(text);
+                        job.append(&format!("<{}>", node.display), 0.0, fmt(tag, mono));
                         // key attributes, and those that changed, as short chips
                         let other = row.sides[1 - s].map(|o| &diff.docs[1 - s].nodes[o.node()]);
                         let mut shown = 0;
@@ -1003,7 +1005,7 @@ impl XmlTreeView {
                         job.append(
                             &format!("<!--{}-->", shorten(&node.value, 200)),
                             0.0,
-                            fmt(dim, mono),
+                            fmt(syntax_color(colors, "comment").unwrap_or(dim), mono),
                         );
                     }
                     XKind::Pi => {
@@ -1015,7 +1017,11 @@ impl XmlTreeView {
                     }
                     XKind::Object | XKind::Array | XKind::Value => {
                         // array positions and the root are dimmed: keys are what pairs
-                        let key = if node.name.is_empty() { dim } else { text };
+                        let key = if node.name.is_empty() {
+                            dim
+                        } else {
+                            syntax_color(colors, "property").unwrap_or(text)
+                        };
                         job.append(&node.display, 0.0, fmt(key, mono));
                         match node.kind {
                             XKind::Value => {
@@ -1393,9 +1399,30 @@ fn labeled(response: &egui::Response, label: &str, text: &str) {
 const GUTTER: f32 = 28.0;
 const INDENT: f32 = 14.0;
 
+/// The syntax color `key` (see [`crate::ui::theme_file::SYNTAX_KEYS`]) the theme in use sets for
+/// the appearance of `colors`, if it sets one.
+fn syntax_color(colors: &theme::Colors, key: &str) -> Option<Color32> {
+    let dark = colors.text_bg.r() < 128;
+    let i = crate::ui::theme_file::SYNTAX_KEYS
+        .iter()
+        .position(|k| *k == key)?;
+    theme::syntax_colors(dark)[i]
+}
+
 /// The color a scalar of type `tag` is written in, as editors color JSON: strings, numbers,
-/// booleans and null, and date-times each their own, else `text`.
+/// booleans and null, and date-times each their own, else `text`. The theme's syntax colors
+/// come first.
 fn value_color(tag: &str, colors: &theme::Colors, text: Color32) -> Color32 {
+    let key = match tag {
+        "string" | "datetime" => Some("string"),
+        "number" => Some("number"),
+        "bool" => Some("boolean"),
+        "null" => Some("constant"),
+        _ => None,
+    };
+    if let Some(c) = key.and_then(|k| syntax_color(colors, k)) {
+        return c;
+    }
     let dark = colors.text_bg.r() < 128;
     let rgb = match (tag, dark) {
         ("string", true) => (0x7e, 0xe7, 0x87),

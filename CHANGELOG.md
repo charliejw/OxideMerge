@@ -7,6 +7,33 @@ release on GitHub uses its section of this file as the release notes.
 
 ### Added
 
+- A theme editor (*View → Theme → Edit theme colors...*, or *Options → General*) changes the
+  interface and compare-view colors of the light and dark themes, each shown in the whole
+  application as it changes, and saves them with the settings. It exports the light and dark
+  colors together to one JSON theme file and imports one that has either or both, checking the
+  whole file first and naming the key or color at fault when it refuses one. Theme files can set
+  syntax colors by Zed's names (`comment`, `keyword`, `string`, `string.escape`, `type`, ...), which
+  color highlighted code and the JSON, YAML and XML tree view, and `docs/theme.schema.json` lets
+  editors complete and check theme files.
+- Thanks to [midvok](https://github.com/midvok) for recommending theme support in
+  [issue #1](https://github.com/kuopinghsu/OxideMerge/issues/1).
+- *Themes* in the theme editor loads one of five themes built into OxideMerge, Breeze,
+  Catppuccin Mocha, Nord, Solarized and Tokyo Night, with both their light and dark colors, or a
+  theme file of the `themes` folder in the settings folder, where themes are exported first. Each
+  is listed with a strip of its colors, and *Themes folder* opens the folder. Color-blind friendly colors and high contrast still
+  apply on top of the theme colors. Requested in issue #1.
+- 22 theme files in `assets/themes`, each with a light and a dark appearance: four made for
+  OxideMerge (Paper, Slate, Ocean and Lavender); two color-blind friendly ones, Blue & Orange for
+  red-green and Teal & Rose for blue-yellow color blindness, checked under simulated color
+  blindness; 11 converted from `sourcegit-org/sourcegit-theme` (MIT); and five from the KDE
+  Plasma color schemes (Breeze, Breeze Classic, Oxygen, Oxygen Cold and Zion), with readability
+  fixes to some diff colors. `assets/themes/README.md` credits the sources.
+- The theme editor imports SourceGit theme files, such as those of `sourcegit-org/sourcegit-theme`,
+  into the light or dark appearance their window color calls for.
+- *Use the KDE Plasma color scheme* (Options → General, on Linux or where `kdeglobals` exists)
+  takes the colors and the light or dark appearance from the Plasma color scheme in use, and
+  follows it when it changes. *Load KDE colors* in the theme editor copies the scheme to edit or
+  export.
 - The Linux AppImage carries AppStream metadata, with a description and screenshots for software
   centres and AppImageHub.
 - The Linux AppImage carries update information, and each release publishes its
@@ -26,7 +53,8 @@ release on GitHub uses its section of this file as the release notes.
 - `make user-guide-docs` is now `make user-guide-pdf`.
 - The Linux AppImage no longer bundles libstdc++ or the base X11 and Wayland client libraries
   (`libX11`, `libX11-xcb`, `libxcb`, `libwayland-client`), which every system with a display has
-  and which AppImage's excludelist says not to bundle. Its desktop entry is listed under
+  and which AppImage's excludelist says not to bundle. When a system lacks them and the window
+  cannot open, the AppImage names the packages to install. Its desktop entry is listed under
   Development and Revision Control only, so it no longer appears twice in some menus.
 
 ### Fixed
@@ -34,6 +62,9 @@ release on GitHub uses its section of this file as the release notes.
 - The Linux AppImage no longer crashes as it starts on a system that has `libxkbcommon` but not
   `libxkbcommon-x11`, such as a minimal Ubuntu with xdotool: it used the system's `libxkbcommon`
   with its own, older `libxkbcommon-x11`. The two now come from the same place.
+- Search fields (Options, the command palette, folder and all-differences filters) draw their
+  magnifier icon and clear button inside the field again, instead of outside its left and right
+  edges, where the icon could overlap the control beside it.
 
 ## [0.9.10] - 2026-11-27
 

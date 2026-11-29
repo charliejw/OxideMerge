@@ -37,6 +37,8 @@ pub struct Pane {
     hl_rx: Option<Receiver<Option<Vec<LineSpans>>>>,
     hl_dirty: bool,
     hl_dark: bool,
+    /// The [`syntax::style_key`] the highlighting was last started with.
+    hl_style: u64,
     /// Too large to highlight within the budget of the options; said once in the status bar.
     hl_over_budget: bool,
     /// What to say of a file found over the budget, which is worth saying only if it has a
@@ -96,6 +98,7 @@ impl Pane {
             hl_rx: None,
             hl_dirty: true,
             hl_dark: false,
+            hl_style: 0,
             hl_over_budget: false,
             hl_note: None,
             hl_limit: 0,
@@ -6315,11 +6318,14 @@ impl TextView {
                 p.hl_dirty = true;
                 continue;
             }
-            let restyle = p.hl_dirty || p.hl_dark != cfg.dark_mode;
+            // The colors of the theme, its syntax colors among them, may change too.
+            let style = syntax::style_key(cfg.dark_mode);
+            let restyle = p.hl_dirty || p.hl_dark != cfg.dark_mode || p.hl_style != style;
             let limit_changed = p.hl_limit != cfg.highlight_limit_mb;
             if (restyle || limit_changed) && p.hl_rx.is_none() {
                 p.hl_dirty = false;
                 p.hl_dark = cfg.dark_mode;
+                p.hl_style = style;
                 p.hl_limit = cfg.highlight_limit_mb;
                 let ext = p
                     .doc
@@ -18221,6 +18227,7 @@ mod tests {
         let p = &mut v.panes[0];
         (p.hl_rx, p.hl_dirty, p.hl_dark, p.hl_limit) =
             (Some(rx), false, cfg.dark_mode, cfg.highlight_limit_mb);
+        p.hl_style = syntax::style_key(cfg.dark_mode);
         v.poll_highlight(&cfg);
         assert!(v.panes[0].hl_rx.is_none() && v.panes[0].hl.is_none());
     }

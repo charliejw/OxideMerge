@@ -3,21 +3,22 @@
 
 mod langs;
 
+use crate::ui::theme_file::{SyntaxColors, SYNTAX_KEYS};
 use egui::Color32;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use syntect::easy::HighlightLines;
-use syntect::highlighting::{Theme, ThemeSet};
-use syntect::parsing::{SyntaxReference, SyntaxSet};
+use syntect::highlighting::{
+    Color, Highlighter as Styler, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSet,
+};
+use syntect::parsing::{Scope, SyntaxReference, SyntaxSet};
 
 pub type LineSpans = Vec<(Range<usize>, Color32)>;
 
 struct Highlighter {
     ss: SyntaxSet,
-    light: Theme,
-    dark: Theme,
 }
 
 fn highlighter() -> &'static Highlighter {
@@ -25,12 +26,172 @@ fn highlighter() -> &'static Highlighter {
     H.get_or_init(|| {
         let mut builder = SyntaxSet::load_defaults_newlines().into_builder();
         langs::add_to(&mut builder);
-        let ss = builder.build();
+        Highlighter {
+            ss: builder.build(),
+        }
+    })
+}
+
+/// syntect's light and dark themes, loaded apart from the syntaxes, which take much longer.
+fn base_themes() -> &'static (Theme, Theme) {
+    static T: OnceLock<(Theme, Theme)> = OnceLock::new();
+    T.get_or_init(|| {
         let mut ts = ThemeSet::load_defaults();
         let light = ts.themes.remove("InspiredGitHub").unwrap_or_default();
         let dark = ts.themes.remove("base16-ocean.dark").unwrap_or_default();
-        Highlighter { ss, light, dark }
+        (light, dark)
     })
+}
+
+/// The TextMate scopes each syntax color of a theme colors, in the order of [`SYNTAX_KEYS`]: the
+/// meaning Zed gives each name, in the scopes Sublime Text syntaxes use.
+const SCOPES: [&str; SYNTAX_KEYS.len()] = [
+    // attribute
+    "entity.other.attribute-name",
+    // boolean
+    "constant.language.boolean, constant.language.json",
+    // comment, and the marks that start one
+    "comment, punctuation.definition.comment",
+    // comment.doc
+    "comment.block.documentation, comment.line.documentation",
+    // constant
+    "constant.language, constant.other, support.constant, variable.other.constant",
+    // emphasis
+    "markup.italic",
+    // emphasis.strong
+    "markup.bold",
+    // function
+    "entity.name.function, support.function, variable.function",
+    // keyword
+    "keyword, storage",
+    // link_uri
+    "markup.underline.link",
+    // number
+    "constant.numeric",
+    // operator
+    "keyword.operator",
+    // property: members, and the keys of JSON and YAML
+    "variable.other.member, support.type.property-name, meta.mapping.key string, \
+     meta.structure.dictionary.key.json string, entity.name.tag.yaml",
+    // punctuation, other than that of comments and strings
+    "punctuation - comment - string",
+    // string
+    "string",
+    // string.escape
+    "constant.character.escape",
+    // string.regex
+    "string.regexp",
+    // string.special
+    "string.other, constant.other.symbol",
+    // tag
+    "entity.name.tag",
+    // title
+    "markup.heading, entity.name.section",
+    // type
+    "entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, support.type, \
+     support.class, storage.type.numeric",
+    // variable
+    "variable, variable.language",
+];
+
+fn color(c: Color32) -> Color {
+    Color {
+        r: c.r(),
+        g: c.g(),
+        b: c.b(),
+        a: c.a(),
+    }
+}
+
+/// The highlighting theme of the appearance: syntect's own, plain code in `text`, and each
+/// syntax color that is set in place of that theme's rules for its scopes, so that it colors
+/// all of them however finely the theme tells them apart. Made once for each set of colors.
+pub fn theme_with(dark: bool, syntax: &SyntaxColors, text: Color32) -> Arc<Theme> {
+    type Made = ((bool, SyntaxColors, Color32), Arc<Theme>);
+    static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
+    let key = (dark, *syntax, text);
+    if let Ok(made) = MADE.lock() {
+        if let Some((_, t)) = made.iter().find(|(k, _)| *k == key) {
+            return t.clone();
+        }
+    }
+    let (light, dark_theme) = base_themes();
+    let mut theme = if dark {
+        dark_theme.clone()
+    } else {
+        light.clone()
+    };
+    theme.settings.foreground = Some(color(text));
+    let set: Vec<(ScopeSelectors, Color32)> = SCOPES
+        .iter()
+        .zip(syntax)
+        .filter_map(|(scopes, c)| Some((scopes.parse().ok()?, (*c)?)))
+        .collect();
+    // The scopes the colors that are set take over: those named alone, not those only named
+    // within others, as JSON keys are within strings.
+    let taken: Vec<Scope> = set
+        .iter()
+        .flat_map(|(sel, _)| &sel.selectors)
+        .filter(|s| s.path.len() == 1)
+        .map(|s| s.path.as_slice()[0])
+        .collect();
+    theme.scopes.retain(|item| {
+        let replaced = !item.scope.selectors.is_empty()
+            && item.scope.selectors.iter().all(|s| {
+                s.path
+                    .as_slice()
+                    .last()
+                    .is_some_and(|last| taken.iter().any(|t| t.is_prefix_of(*last)))
+            });
+        !replaced
+    });
+    // Before the theme's own: of two rules as specific, the first wins.
+    let items = set.into_iter().map(|(scope, c)| ThemeItem {
+        scope,
+        style: StyleModifier {
+            foreground: Some(color(c)),
+            ..Default::default()
+        },
+    });
+    theme.scopes.splice(0..0, items);
+    let theme = Arc::new(theme);
+    if let Ok(mut made) = MADE.lock() {
+        if made.len() >= 8 {
+            made.remove(0);
+        }
+        made.push((key, theme.clone()));
+    }
+    theme
+}
+
+/// The highlighting theme of the appearance with the colors in use.
+pub fn current_theme(dark: bool) -> Arc<Theme> {
+    let text = crate::ui::theme::colors(dark).text;
+    theme_with(dark, &crate::ui::theme::syntax_colors(dark), text)
+}
+
+/// What the highlighting of the appearance depends on, to highlight again when it changes.
+pub fn style_key(dark: bool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (
+        dark,
+        crate::ui::theme::syntax_colors(dark),
+        crate::ui::theme::colors(dark).text,
+    )
+        .hash(&mut h);
+    h.finish()
+}
+
+/// The color `theme` gives to the syntax color `key` of [`SYNTAX_KEYS`], as on its first scope.
+pub fn color_of(theme: &Theme, key: usize) -> Color32 {
+    let first = SCOPES[key]
+        .parse::<ScopeSelectors>()
+        .ok()
+        .and_then(|s| s.selectors.first().map(|s| s.path.as_slice().to_vec()))
+        .unwrap_or_default();
+    let c = Styler::new(theme).style_for_stack(&first).foreground;
+    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
 /// Loads the syntaxes on a thread of its own, once, so that the first file highlighted, or
@@ -135,13 +296,13 @@ pub fn spawn_has_syntax(ext: String, first: String) -> Receiver<bool> {
 }
 
 pub fn highlight(lines: &[String], ext: &str, dark: bool) -> Option<Vec<LineSpans>> {
-    highlight_within(lines, ext, dark, Budget::default())
+    highlight_within(lines, ext, &current_theme(dark), Budget::default())
 }
 
 fn highlight_within(
     lines: &[String],
     ext: &str,
-    dark: bool,
+    theme: &Theme,
     budget: Budget,
 ) -> Option<Vec<LineSpans>> {
     if over_budget(lines, budget).is_some() {
@@ -150,7 +311,6 @@ fn highlight_within(
     let h = highlighter();
     let first = lines.first().map(|s| s.as_str()).unwrap_or("");
     let syntax = find_syntax(&h.ss, ext, first)?;
-    let theme = if dark { &h.dark } else { &h.light };
     let mut hl = HighlightLines::new(syntax, theme);
     let mut out = Vec::with_capacity(lines.len());
     for line in lines {
@@ -177,9 +337,11 @@ pub fn spawn(
     dark: bool,
     budget: Budget,
 ) -> Receiver<Option<Vec<LineSpans>>> {
+    // The theme comes from the colors in use here, before the thread starts.
+    let theme = current_theme(dark);
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = tx.send(highlight_within(&lines, &ext, dark, budget));
+        let _ = tx.send(highlight_within(&lines, &ext, &theme, budget));
     });
     rx
 }
@@ -187,6 +349,61 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::theme_file::{CustomTheme, Overrides};
+
+    /// The colors of the code `lines` of extension `ext` with the syntax colors of `custom`.
+    fn colored(lines: &[&str], ext: &str, custom: &[(&str, &str)]) -> Vec<LineSpans> {
+        let mut t = CustomTheme::default();
+        for (k, v) in custom {
+            t.syntax.insert(k.to_string(), v.to_string());
+        }
+        let theme = theme_with(false, &Overrides::of(&t).syntax, Color32::from_rgb(1, 1, 1));
+        let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        highlight_within(&lines, ext, &theme, Budget::default()).unwrap()
+    }
+
+    /// The color of the first span of `line` that starts at byte `at`.
+    fn at(spans: &LineSpans, at: usize) -> Color32 {
+        spans.iter().find(|(r, _)| r.contains(&at)).unwrap().1
+    }
+
+    #[test]
+    fn syntax_colors_of_a_theme_color_every_scope_they_stand_for() {
+        let red = Color32::from_rgb(0xAA, 0, 0);
+        let code = ["// note", r#"let s = "a\n";"#, "let n = 42;"];
+        let plain = colored(&code, "rs", &[]);
+        let set = colored(&code, "rs", &[("string", "#AA0000"), ("number", "#00AA00")]);
+        // The string, and its escape, which falls back to the string color.
+        assert_eq!(at(&set[1], 9), red);
+        assert_eq!(at(&set[1], 10), red);
+        assert_eq!(at(&set[2], 8), Color32::from_rgb(0, 0xAA, 0));
+        // Colors that are not set keep the highlighter's.
+        assert_eq!(at(&set[0], 3), at(&plain[0], 3));
+        assert_ne!(at(&plain[1], 9), red);
+        // Plain code is in the theme's text color.
+        assert_eq!(at(&set[1], 4), Color32::from_rgb(1, 1, 1));
+    }
+
+    #[test]
+    fn json_keys_take_the_property_color_and_values_the_string_color() {
+        let code = [r#"{"key": "value", "n": true}"#];
+        let set = colored(
+            &code,
+            "json",
+            &[
+                ("property", "#0000AA"),
+                ("string", "#AA0000"),
+                ("boolean", "#00AA00"),
+            ],
+        );
+        assert_eq!(at(&set[0], 2), Color32::from_rgb(0, 0, 0xAA));
+        assert_eq!(at(&set[0], 10), Color32::from_rgb(0xAA, 0, 0));
+        assert_eq!(at(&set[0], 23), Color32::from_rgb(0, 0xAA, 0));
+        // Every key stands for scopes syntect can read.
+        for scopes in SCOPES {
+            assert!(scopes.parse::<ScopeSelectors>().is_ok(), "{scopes}");
+        }
+    }
 
     #[test]
     fn limits_reject_large_line_counts_and_single_giant_lines_before_worker_copy() {

@@ -49,6 +49,12 @@ if [ -z "${VERSION:-}" ]; then
     VERSION=${VERSION##*[#@]}
 fi
 
+# The version goes into the file name and the AppStream metadata, unescaped.
+if [[ ! $VERSION =~ ^[0-9A-Za-z][0-9A-Za-z.+~-]*$ ]]; then
+    echo "${GITHUB_ACTIONS:+::error::}VERSION=$VERSION has characters other than letters, digits and .+~-" >&2
+    exit 1
+fi
+
 target_dir=${CARGO_TARGET_DIR:-target}
 # The build tuned for size, as CI packages it (the `release-size` profile).
 bin=$target_dir/release-size/oxidemerge
@@ -89,7 +95,20 @@ install -Dm 644 assets/oxidemerge.appdata.xml \
 # A Windows working tree can still have CRLF files from before Git's LF rules.
 sed -i 's/\r$//' "$app/AppRun" "$app/usr/share/applications/oxidemerge.desktop" \
     "$app/usr/share/metainfo/io.github.kuopinghsu.OxideMerge.appdata.xml"
-sed -i "s|<releases/>|<releases><release version=\"$VERSION\" date=\"$(date -u +%Y-%m-%d)\"/></releases>|" \
+# The release date is the one in this version's CHANGELOG.md heading, so a later rebuild of a
+# tag keeps it; a version without one (Unreleased, or an untagged build) takes today's date. When
+# GitHub Actions builds the tag v$VERSION, the screenshots come from that tag rather than from
+# main, which moves on; any other build, a local one included, may predate its tag, so it keeps
+# main.
+release_date=$(sed -n "s/^## \[${VERSION//./\\.}\] - \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)\$/\1/p" CHANGELOG.md |
+    head -n 1)
+release_date=${release_date:-$(date -u +%Y-%m-%d)}
+metainfo_ref=main
+if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "${GITHUB_REF_NAME:-}" = "v$VERSION" ]; then
+    metainfo_ref=v$VERSION
+fi
+sed -i -e "s|^\( *\)<releases/>$|\1<releases><release version=\"$VERSION\" date=\"$release_date\"/></releases>|" \
+    -e "s|/OxideMerge/main/docs/images/|/OxideMerge/$metainfo_ref/docs/images/|" \
     "$app/usr/share/metainfo/io.github.kuopinghsu.OxideMerge.appdata.xml"
 install -Dm 644 assets/oxidemerge.png "$app/oxidemerge.png"
 install -Dm 644 assets/oxidemerge.png "$app/usr/share/icons/hicolor/256x256/apps/oxidemerge.png"

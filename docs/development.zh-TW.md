@@ -281,8 +281,10 @@ gh workflow run ci.yml --ref <branch>
   系統缺少這些函式庫時才會使用；`libxkbcommon` 與 `libxkbcommon-x11` 會一併取用，兩者皆來自系統或皆來自套件。
   依照 AppImage 的 excludelist，套件不含 glibc、libstdc++ 以及所有具備顯示環境的系統都有的 X11 與 Wayland
   基本用戶端函式庫（`libX11`、`libX11-xcb`、`libxcb`、`libwayland-client`）。每個套件都帶有 AppStream
-  中繼資料（`assets/oxidemerge.appdata.xml`），供軟體中心與 AppImageHub 使用。兩種處理器架構都會在只安裝
-  這些基本函式庫的 Ubuntu 22.04、AlmaLinux 8 與 AlmaLinux 8.4 上，檢查函式庫載入、指令列行為與視窗啟動。
+  中繼資料（`assets/oxidemerge.appdata.xml`），供軟體中心與 AppImageHub 使用；系統缺少這些基本函式庫而無法開啟視窗時，
+  OxideMerge 會指出要安裝哪些套件（AppRun 會告訴它缺少哪些）。兩種處理器架構都會在 Ubuntu 22.04、AlmaLinux 8 與 AlmaLinux 8.4 上檢查：
+  先在沒有這些基本函式庫時，確認視窗啟動會指出要安裝的套件、指令列則不會；
+  再只安裝這些基本函式庫，檢查函式庫載入與指令列行為，最後加裝 Xvfb 與 Mesa 檢查視窗啟動。
   在 Ubuntu 上，還會以系統的 `libxkbcommon`（但沒有 `libxkbcommon-x11`）再檢查一次視窗啟動，並驗證桌面項目檔與
   AppStream 中繼資料。AlmaLinux 8.4 取自其封存庫，內含 Mesa 20.3，
   因此在其上的視窗啟動會以軟體繪製器檢查下方的 glutin 修補；若其 Mesa 為 21 或更新版本，

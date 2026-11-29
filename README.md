@@ -181,6 +181,14 @@ For the rules and limits of each tool, see the [analysis guide](docs/analysis-gu
 
 - Light and dark themes, and settings for color-blind friendly
   colors, high contrast, reduced motion and a compact layout.
+- A theme editor: change the interface, diff and syntax colors of the light and dark themes, see
+  them at once, and export or import both appearances in one JSON theme file, with a
+  [JSON Schema](docs/theme.schema.json) for editors. Five themes (Breeze, Catppuccin Mocha, Nord,
+  Solarized, Tokyo Night) are built into the editor, which also lists the theme files of the
+  settings' `themes` folder to load with a click, and 22
+  ready-made themes, each with light and dark, are in [`assets/themes`](assets/themes): two
+  color-blind friendly ones, and ones converted from SourceGit and KDE Plasma. SourceGit themes
+  import too, and on KDE Plasma the colors can follow the Plasma color scheme.
 - Command search: press ⌘K on macOS, or Ctrl+K on Windows and Linux.
 - 11 built-in languages: English, Traditional Chinese, Simplified Chinese, Japanese, Korean, German,
   French, Spanish, Russian, Brazilian Portuguese and Italian. You can add more with language files.
@@ -605,6 +613,12 @@ most shortcuts use Command instead of Ctrl. The app shows the right keys for you
 
 - The AppImage needs glibc 2.28 or newer. On RHEL 7 and CentOS 7 (glibc 2.17) it stops at
   once with `GLIBC_2.xx not found`.
+- The AppImage's window uses the system's X11 or Wayland client libraries, which every desktop
+  has. On a system without them, such as a server used over `ssh -X`, the window does not open;
+  start the AppImage from a terminal, and it names the packages to install there:
+  `libx11-6 libx11-xcb1 libxcb1 libwayland-client0` on Debian and Ubuntu, or
+  `libX11 libX11-xcb libxcb libwayland-client` on RHEL and Fedora. The command line and reports
+  need none of them.
 - On RHEL 8.4 and other systems with Mesa older than 21, a program built from source can
   crash as its window opens when OpenGL is drawn in software (llvmpipe), as in a virtual
   machine or over a remote desktop: Mesa's `glXSwapIntervalEXT` calls a function its software

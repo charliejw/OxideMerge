@@ -135,6 +135,7 @@ OxideMerge 是免費且開放原始碼的檔案與資料夾比較及合併工具
 ### 介面與整合
 
 - 提供淺色與深色主題，以及色盲友善配色、高對比、減少動態效果與緊湊版面等設定。
+- 主題編輯器：變更淺色與深色主題的介面、差異與語法顏色、即時預覽，並將淺色與深色外觀一起匯出或匯入到同一個 JSON 主題檔，並提供給編輯器使用的 [JSON Schema](docs/theme.schema.json)。編輯器內建五個主題（Breeze、Catppuccin Mocha、Nord、Solarized、Tokyo Night），也會列出設定資料夾 `themes` 中的主題檔，按一下即可載入。[`assets/themes`](assets/themes) 中有 22 個同時包含淺色與深色的現成主題，包括兩個色盲友善主題，以及由 SourceGit 與 KDE Plasma 轉換而來的主題。也可以匯入 SourceGit 主題，並在 KDE Plasma 上讓顏色跟隨 Plasma 色彩配置。
 - 命令搜尋：在 macOS 按 ⌘K，在 Windows 與 Linux 按 Ctrl+K。
 - 內建 11 種語言：英文、繁體中文、簡體中文、日文、韓文、德文、法文、西班牙文、俄文、巴西葡萄牙文與義大利文。您也可以透過語言檔加入其他語言。
 - 可搭配 Git 使用，也可以從命令列或檔案管理員啟動比較。
@@ -509,6 +510,10 @@ Subversion 的 `merge-tool-cmd` 與 Perforce 的 `P4MERGE` 可以直接設為 `o
 
 - AppImage 需要 glibc 2.28 或更新版本。在 RHEL 7 與 CentOS 7（glibc 2.17）上，它會立即停止並顯示
   `GLIBC_2.xx not found`。
+- AppImage 的視窗使用系統的 X11 或 Wayland 用戶端函式庫，所有桌面環境都有。在沒有這些函式庫的系統上
+  （例如透過 `ssh -X` 使用的伺服器），視窗無法開啟；請從終端機啟動 AppImage，它會在終端機中列出要安裝的套件：
+  Debian 與 Ubuntu 為 `libx11-6 libx11-xcb1 libxcb1 libwayland-client0`，RHEL 與 Fedora 為
+  `libX11 libX11-xcb libxcb libwayland-client`。命令列與報告不需要這些函式庫。
 - 在 RHEL 8.4 及其他 Mesa 早於 21 的系統上，若 OpenGL 以軟體繪製（llvmpipe），例如在虛擬機器中或透過遠端桌面，從原始碼建置的程式可能在視窗開啟時當機：Mesa 的 `glXSwapIntervalEXT`
   會呼叫其軟體繪製器沒有的函式。0.9.10 起的 AppImage 會避開這個呼叫（請參閱
   [開發指南](docs/development.zh-TW.md#為-mesa-21-之前的版本修補-glutin)）；0.9.10 之前的版本同樣會當機。

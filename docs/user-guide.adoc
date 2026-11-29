@@ -5014,6 +5014,7 @@ The options are grouped as follows.
 
 General::
 * *Language*, *Theme* (*Light*, *Dark* or *Match system*), *Font size* and *Tab size*.
+* *Edit theme colors...*: opens the theme editor (see <<theme-editor>>).
 * *Line numbers*, *Location pane*, *View whitespace* and *Syntax highlighting*.
 * *Highlight files up to*: the size in MB above which a file is shown without syntax highlighting
   (16 MB by default; see <<troubleshooting>>, _Performance_).
@@ -5060,6 +5061,172 @@ Image / Binary::
 *Color distance threshold*, *Block size* and *Bytes per line (binary)*.
 Plugins::
 The unpacker plugins (see <<unpackers>>).
+
+[[theme-editor]]
+=== Custom theme colors
+
+The theme editor changes the colors of the light and dark themes. To open it, choose *View → Theme →
+Edit theme colors...*, or click *Edit theme colors...* next to *Theme* in *Options → General*.
+
+The editor works on one appearance at a time. Choose *Light* or *Dark* at the top: the whole
+application switches to that appearance, so every change you make shows at once in the open
+comparisons, the menus and the dialogs. While *Use the KDE Plasma color scheme* is on, the KDE
+scheme decides the appearance, so the choice only picks which appearance you edit. A sample comparison in the editor shows unchanged, removed,
+added, changed, moved and conflicting lines, a missing line and a search hit in the current colors,
+with its code highlighted in the current syntax colors.
+
+The colors are in three groups:
+
+* *Interface*: the application's colors, such as `surface` (panels and dialogs), `chrome` (the
+  title bar, tab strip and status bar), `text`, `accent`, the control states and the identity
+  colors of the left, middle and right sides.
+* *Compare views*: the colors of the compare views, such as `added`, `removed`, `diff` (changed
+  lines), `inline` (the changed words within them), `conflict`, `moved`, `gutter_bg` and
+  `find_hit`. The `_sel` colors are used for the current difference.
+* *Syntax*: the colors of highlighted code, by the names Zed themes use, such as `comment`,
+  `keyword`, `string`, `string.escape`, `number`, `type`, `function`, `property` and `tag`. Each
+  colors every kind of code its name stands for, in every language, and the JSON, YAML and XML
+  tree view uses them for strings, numbers, keys, element names, attributes and comments. A
+  dotted color that is not set takes the color before its dot, so `string.escape` follows
+  `string`. Colors that are not set keep the highlighter's own, which the editor shows. Plain code
+  is drawn in the *Compare views* `text` color.
+
+Click a color to pick it, or type its code as `#RRGGBB`, or `#RRGGBBAA` for a color that is not
+opaque. Colors you change are shown in bold with a dot after their name, and each group's tab says
+how many of its colors are set, as in *Interface · 3*. The reset button at the right of a color
+puts back its built-in value, and *Reset all* puts back every built-in color of both the light and the dark appearance.
+Type in the filter field to find a color by name; a filter that matches no color says so. The list
+grows with the editor window, so a taller window shows more colors. Give the theme a *Name* to use when you export
+it; the light and dark appearances share it.
+
+*Themes* lists the themes you can load with a click. First the ready-made ones built into
+OxideMerge: *Breeze*, *Catppuccin Mocha*, *Nord*, *Solarized* and *Tokyo Night* (see _Theme files_
+for their sources). Then the theme files of the themes folder (see _Themes folder_). Each is
+listed with a strip of its colors in the appearance you edit (background, text, accent, removed
+and added lines), and the one loaded is marked. Loading a theme sets the appearances it has, as
+*Import...* does; use it as it is, or edit it further. It also turns off *Use the KDE Plasma
+color scheme*, so that it shows.
+
+The colors are saved with the other settings as you change them. *Done*, or closing the window,
+keeps them; *Cancel* puts back the colors and the theme that were in use when you opened the editor.
+*Reset to defaults* in the options also removes them.
+
+When *Color-blind friendly diff colors* or *High contrast* is on, those settings are applied on top
+of the theme colors and replace some of them, so that they always take effect. The editor shows a
+note while one of them is on.
+
+==== Theme files
+
+*Export...* saves the colors of both appearances, light and dark, to one theme file, and
+*Import...* reads one, or a SourceGit theme (see below). A theme file is a JSON file that holds the
+light appearance, the dark one, or both:
+
+[source,json]
+----
+{
+  "name": "Soft grey",
+  "light": {
+    "ui": {
+      "surface": "#ECEDEF",
+      "accent": "#3E6FD8"
+    },
+    "diff": {
+      "added": "#DCEFD8",
+      "removed": "#F6DEDE"
+    },
+    "syntax": {
+      "comment": "#6A737D",
+      "string": "#0A6E31"
+    }
+  },
+  "dark": {
+    "ui": {
+      "surface": "#2A2B30"
+    }
+  }
+}
+----
+
+* `light` and `dark` each hold the colors of that appearance. A file needs at least one of them.
+  Importing a file replaces the colors of each appearance it has and leaves the other as it was; a
+  file with only one appearance switches the editor to it.
+* `name` is optional. Both appearances take it; a file without one is named after the file.
+* Inside `light` and `dark`, `ui`, `diff` and `syntax` hold the colors of the *Interface*, *Compare
+  views* and *Syntax* groups, by the names the editor shows. Every color is optional: one that is
+  left out keeps its built-in value, so a short file changes only the colors it names. An exported
+  file lists every interface and compare-view color of both appearances, and the syntax colors
+  that are set.
+* `$schema` names the JSON Schema of theme files, `docs/theme.schema.json` in the OxideMerge
+  repository. Exported files have it, so editors such as VS Code complete the color names and
+  mark mistakes as you type; OxideMerge itself ignores it.
+
+The `assets/themes` folder of the OxideMerge source repository holds 22 theme files to import or to
+start from. Each holds a light and a dark appearance, so importing one sets both:
+
+* Themes made for OxideMerge: *Paper* (warm, sepia), *Slate* (neutral grey), *Ocean* (mint and deep
+  blue) and *Lavender* (lavender and graphite). Their text keeps a contrast of at least 4.5:1 on
+  every line color.
+* Two color-blind friendly themes, with the same contrast: *Blue & Orange*
+  (`colorblind-blue-orange.json`), for red-green color blindness, shows added lines in blue and
+  removed lines in orange, after the Okabe–Ito palette; *Teal & Rose* (`colorblind-teal-rose.json`),
+  for blue-yellow color blindness, shows them in teal and rose. In both, the kinds of line also
+  differ in lightness, and a test checks that they stay apart under simulated color blindness.
+  Unlike *Color-blind friendly diff colors*, which changes the diff colors of any theme, these are
+  complete themes you can edit further.
+* Themes converted from the SourceGit theme collection that have a light and a dark version, such
+  as Nord, Solarized, Catppuccin and Tokyo Night. The Catppuccin and Eldritch dark themes each come
+  with the light theme of their family.
+* Themes converted from the KDE Plasma color schemes: *Breeze*, *Breeze Classic*, *Oxygen*,
+  *Oxygen Cold* and *Zion*.
+
+The converted themes keep their authors' look; where text on a diff line color was hard to read,
+that color was made lighter or darker. The `README.md` in the folder lists the sources and their
+licenses.
+
+==== Themes folder
+
+The `themes` folder of the settings folder (see <<configuration>>) keeps your theme files at
+hand. *Export...* and *Import...* open there, and *Themes folder* in the editor opens it in your
+file manager. Theme files you export or put there are listed under *Themes*, by name, and load
+with a click; the list is read again each time you open it. A file that can't be read is left
+out of the list; *Import...* says what is wrong with it.
+
+==== SourceGit themes
+
+*Import...* also reads theme files made for SourceGit, such as those in the
+https://github.com/sourcegit-org/sourcegit-theme[sourcegit-theme] collection. A SourceGit theme does
+not say whether it is light or dark: OxideMerge decides from its window color, imports it into that
+appearance, and says which in the message. The theme is named after its file.
+
+SourceGit's window, title bar, toolbar, contents, border, button, text and accent colors, and its
+added, deleted, empty and highlighted diff colors, become the matching OxideMerge colors. Colors
+that SourceGit themes do not have, such as hovered controls and the current difference, are made
+from these, and the rest keep their built-in values. SourceGit's other settings, such as the commit
+graph colors, are ignored. A see-through color is drawn over the background it is used on, so every
+imported color is opaque. Some SourceGit themes have strong highlight colors that are hard to read
+text on; change them in the editor, or turn on *High contrast*.
+
+==== KDE Plasma colors
+
+On Linux, or wherever a KDE Plasma `kdeglobals` file is present, *Options → General* has *Use the
+KDE Plasma color scheme*. When it is on, OxideMerge takes its colors from the Plasma color scheme in
+use, and also whether it is light or dark, instead of from *Theme* and the theme editor. It reads
+`kdeglobals` in `$XDG_CONFIG_HOME`, or in `~/.config`, and checks it every two seconds, so when you
+choose another color scheme in the Plasma settings, OxideMerge follows within a moment. Your own
+theme colors are kept, and are used again when you turn the option off.
+
+The scheme's window, view, button, header and selection colors give the interface colors, and its
+positive, negative, neutral and focus colors give the added, removed, conflict, search and change
+colors, as light tints over the view background.
+
+*Load KDE colors* in the theme editor copies the color scheme in use into the editor, for that
+scheme's appearance, so that you can change it or export it as a theme file. Because the colors
+edited there would not show while OxideMerge follows Plasma, loading them turns the option off.
+
+OxideMerge checks the whole file before it changes any color. It refuses a file that is not valid
+JSON, that has no `appearance`, that has a key it does not know (for example a misspelled color
+name, or a color in the wrong group), or a color that is not `#RRGGBB` or `#RRGGBBAA`. The message
+names the key and the value at fault, and the colors in use stay as they were.
 
 [[configuration]]
 === Configuration files
@@ -5229,7 +5396,9 @@ and Folders*.
 
 The AppImage does not start::
 _Solution:_ Make the AppImage executable with `chmod +x`. If the message mentions FUSE, start it
-with `--appimage-extract-and-run`.
+with `--appimage-extract-and-run`. If no window opens, start the AppImage from a terminal to see
+the message. If it says the window needs the system's X11 or Wayland client libraries, install the
+packages it names, for example `libx11-6 libx11-xcb1 libxcb1` on Ubuntu.
 
 The window stays empty or does not open on Linux::
 _Cause:_ OxideMerge draws with OpenGL, which needs a working graphics driver. A virtual machine, for

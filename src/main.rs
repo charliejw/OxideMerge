@@ -2084,9 +2084,32 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
+            if let Some(hint) = missing_display_libs_hint(
+                std::env::var("OXIDEMERGE_MISSING_DISPLAY_LIBS")
+                    .ok()
+                    .as_deref(),
+            ) {
+                eprintln!("{hint}");
+            }
             ExitCode::from(2)
         }
     }
+}
+
+/// What to install when the window fails to open, given the base display libraries the AppImage's
+/// AppRun found missing (OXIDEMERGE_MISSING_DISPLAY_LIBS, separated by spaces). The AppImage does
+/// not bundle them, so a minimal system or a server used over `ssh -X` may lack them.
+fn missing_display_libs_hint(missing: Option<&str>) -> Option<String> {
+    let missing = missing?.split_whitespace().collect::<Vec<_>>();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "The window needs the system's X11 or Wayland client libraries, \
+         and this system lacks {}. Install libx11-6 libx11-xcb1 libxcb1 libwayland-client0 \
+         (Debian, Ubuntu) or libX11 libX11-xcb libxcb libwayland-client (RHEL, Fedora).",
+        missing.join(", ")
+    ))
 }
 
 /// Use WSLg's XWayland display to avoid resize-time Wayland disconnects.
@@ -2109,6 +2132,21 @@ fn wslg_event_loop_builder() -> Option<eframe::EventLoopBuilderHook> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_display_libs_hint_names_the_libraries_and_packages() {
+        assert_eq!(missing_display_libs_hint(None), None);
+        assert_eq!(missing_display_libs_hint(Some(" ")), None);
+        let hint = missing_display_libs_hint(Some("libX11.so.6 libxcb.so.1")).unwrap();
+        assert!(
+            hint.contains("this system lacks libX11.so.6, libxcb.so.1."),
+            "{hint}"
+        );
+        assert!(
+            hint.contains("libx11-6 libx11-xcb1 libxcb1 libwayland-client0"),
+            "{hint}"
+        );
+    }
 
     #[test]
     fn files_alone_are_the_only_command_a_merge_tool_is_recognized_in() {
