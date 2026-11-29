@@ -5,9 +5,28 @@ Color themes for OxideMerge. To use one, open **View → Theme → Edit theme co
 editor's **Themes folder** button opens it), and it is listed under **Themes** in the editor. Every file here holds a `light` and a `dark` appearance, and
 importing it sets both. The format is described in the user guide, under *Custom theme colors*.
 
-`breeze.json`, `catppuccin-mocha.json`, `nord.json`, `solarized.json` and `tokyo-night.json` are
-also built into OxideMerge, under **Themes** in the theme editor; the notices below
+The release packages carry these files: in a `themes` folder beside the program in the Windows
+.zip and the Linux .tar.gz, in the `Themes` folder of the macOS disk image, and in
+`usr/share/oxidemerge/themes` inside the AppImage.
+
+`breeze.json`, `catppuccin-mocha.json`, `dracula.json`, `github.json`, `gruvbox.json`, `nord.json`,
+`one.json`, `solarized.json` and `tokyo-night.json` are also built into OxideMerge, under **Themes** in the theme editor; the notices below
 apply to those copies too.
+
+## Popular editor themes
+
+Made for OxideMerge from each theme's published palette, with its light and dark version and its
+syntax colors. The interface, diff line and search colors are made from the palette; their text
+keeps at least 4.5:1 contrast on every diff line color.
+
+| File | Light | Dark | Palette from |
+|------|-------|------|--------------|
+| `dracula.json` | Alucard | Dracula | [Dracula](https://draculatheme.com/spec) (MIT, Dracula Theme) |
+| `github.json` | GitHub Light | GitHub Dark | [primer/github-vscode-theme](https://github.com/primer/github-vscode-theme) (MIT, GitHub Inc.) |
+| `gruvbox.json` | Gruvbox Light | Gruvbox Dark | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) (MIT, Pavel Pertsev) |
+| `one.json` | One Light | One Dark | [Atom](https://github.com/atom/atom) `one-light-syntax` and `one-dark-syntax` (MIT, GitHub Inc.) |
+
+One's comments and line numbers are a little stronger than Atom's, to read at 3:1.
 
 ## OxideMerge themes
 
