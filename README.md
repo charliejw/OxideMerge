@@ -179,12 +179,11 @@ For the rules and limits of each tool, see the [analysis guide](docs/analysis-gu
 
 ### Interface and integration
 
-- Light and dark themes, and settings for color-blind friendly
-  colors, high contrast, reduced motion and a compact layout.
+- Light and dark themes, and settings for high contrast, reduced motion and a compact layout.
 - A theme editor: change the interface, diff and syntax colors of the light and dark themes, see
   them at once, and export or import both appearances in one JSON theme file, with a
-  [JSON Schema](docs/theme.schema.json) for editors. Eight popular themes (Catppuccin Mocha,
-  Dracula, GitHub, Gruvbox, Nord, One, Solarized, Tokyo Night) are built into the editor, which
+  [JSON Schema](docs/theme.schema.json) for editors. Ten themes (Blue & Orange, Teal & Rose,
+  Catppuccin Mocha, Dracula, GitHub, Gruvbox, Nord, One, Solarized, Tokyo Night) are built into the editor, which
   also lists the theme files of the settings' `themes` folder to load with a click, and 26
   ready-made themes, each with light and dark, are in [`assets/themes`](assets/themes): popular
   editor themes, two color-blind friendly ones, and ones converted from SourceGit and KDE Plasma. SourceGit themes

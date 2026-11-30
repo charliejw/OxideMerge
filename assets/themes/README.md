@@ -12,7 +12,8 @@ The release packages carry these files: in a `themes` folder beside the program 
 `squashfs-root/usr/share/oxidemerge/themes` in the current folder.
 
 `catppuccin-mocha.json`, `dracula.json`, `github.json`, `gruvbox.json`, `nord.json`,
-`one.json`, `solarized.json` and `tokyo-night.json` are also built into OxideMerge, under **Themes** in the theme editor; the notices below
+`one.json`, `solarized.json`, `tokyo-night.json`, `colorblind-blue-orange.json` and
+`colorblind-teal-rose.json` are also built into OxideMerge, under **Themes** in the theme editor; the notices below
 apply to those copies too.
 
 ## Popular editor themes
@@ -55,9 +56,6 @@ that added, removed, changed and conflicting lines, word highlights and search h
 |------|-----|--------|
 | `colorblind-blue-orange.json` | Red-green color blindness (protanopia, deuteranopia), and tritanopia | Added lines blue, removed lines orange, changed lines violet-grey, conflicts magenta, after the Okabe–Ito palette |
 | `colorblind-teal-rose.json` | Blue-yellow color blindness (tritanopia) | Added lines teal, removed lines rose, changed lines warm grey, conflicts purple |
-
-OxideMerge's own *Color-blind friendly diff colors* option (Options → General) does a similar
-job for any theme, on top of its colors.
 
 ## Converted from SourceGit themes
 

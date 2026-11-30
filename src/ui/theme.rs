@@ -193,10 +193,9 @@ pub struct Palette {
     pub checker: [Color32; 2],
 }
 
-/// Accessibility choices that change the palette, the diff colors and the style.
+/// Accessibility choices that change the palette and style.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Look {
-    pub color_blind: bool,
     pub high_contrast: bool,
     pub reduce_motion: bool,
     pub compact: bool,
@@ -205,7 +204,6 @@ pub struct Look {
 impl Look {
     pub fn of(cfg: &crate::config::Config) -> Self {
         Self {
-            color_blind: cfg.color_blind_colors,
             high_contrast: cfg.high_contrast,
             reduce_motion: cfg.reduce_motion,
             compact: cfg.compact_density,
@@ -213,18 +211,14 @@ impl Look {
     }
 
     fn bits(self) -> u8 {
-        self.color_blind as u8
-            | (self.high_contrast as u8) << 1
-            | (self.reduce_motion as u8) << 2
-            | (self.compact as u8) << 3
+        self.high_contrast as u8 | (self.reduce_motion as u8) << 1 | (self.compact as u8) << 2
     }
 
     fn from_bits(b: u8) -> Self {
         Self {
-            color_blind: b & 1 != 0,
-            high_contrast: b & 2 != 0,
-            reduce_motion: b & 4 != 0,
-            compact: b & 8 != 0,
+            high_contrast: b & 1 != 0,
+            reduce_motion: b & 2 != 0,
+            compact: b & 4 != 0,
         }
     }
 }
@@ -331,14 +325,6 @@ fn palette_with(dark: bool, look: Look, custom: &Overrides) -> Palette {
             p.accent_hover = rgb(0x212D93);
             p.accent_pressed = rgb(0x18216E);
         }
-    }
-    if look.color_blind {
-        // Blue and orange (Okabe-Ito) instead of green and red.
-        (p.success, p.danger) = if dark {
-            (rgb(0x56B4E9), rgb(0xE69F00))
-        } else {
-            (rgb(0x0072B2), rgb(0xD55E00))
-        };
     }
     p
 }
@@ -449,32 +435,6 @@ pub fn colors_for(dark: bool, look: Look) -> Colors {
 fn colors_with(dark: bool, look: Look, custom: &Overrides) -> Colors {
     let mut c = base_colors(dark, palette_with(dark, look, custom));
     custom.apply_diff(&mut c);
-    if look.color_blind {
-        // Blue and orange (Okabe-Ito) instead of green and red; changes in purple, conflicts
-        // in yellow, moved lines in bluish green and search hits in strong yellow, so none of
-        // them looks like another.
-        if dark {
-            (c.diff, c.diff_sel, c.inline, c.inline_sel) =
-                (rgb(0x33294A), rgb(0x45375F), rgb(0x5A4785), rgb(0x6E58A0));
-            (c.added, c.added_sel, c.inline_added) = (rgb(0x1B3553), rgb(0x23466D), rgb(0x2D5F95));
-            (c.removed, c.removed_sel, c.inline_removed) =
-                (rgb(0x44301A), rgb(0x5A3F20), rgb(0x86592A));
-            (c.conflict, c.conflict_sel, c.conflict_bar) =
-                (rgb(0x3D4214), rgb(0x525919), rgb(0xF0E442));
-            c.change_bar = rgb(0xB79CF0);
-            (c.moved, c.find_hit) = (rgb(0x173D35), rgb(0x8A7413));
-        } else {
-            (c.diff, c.diff_sel, c.inline, c.inline_sel) =
-                (rgb(0xEBDDF9), rgb(0xDECBF4), rgb(0xD3C0F0), rgb(0xC2A8EA));
-            (c.added, c.added_sel, c.inline_added) = (rgb(0xDCEBFA), rgb(0xC6DDF5), rgb(0xA8CBF0));
-            (c.removed, c.removed_sel, c.inline_removed) =
-                (rgb(0xFCEEDC), rgb(0xF9E0C0), rgb(0xF2C48A));
-            (c.conflict, c.conflict_sel, c.conflict_bar) =
-                (rgb(0xFAF5C4), rgb(0xF5EDB0), rgb(0xA89200));
-            c.change_bar = rgb(0x7B5BC4);
-            (c.moved, c.find_hit) = (rgb(0xD8F0E6), rgb(0xFFD84A));
-        }
-    }
     if look.high_contrast {
         let more = |a: Color32, b: Color32| a.lerp_to_gamma(b, 0.35);
         let toward = if dark { rgb(0xFFFFFF) } else { rgb(0x000000) };
@@ -799,11 +759,8 @@ mod tests {
     fn the_text_cursor_stands_out_on_every_line_color_in_every_look() {
         let mut low = Vec::new();
         for dark in [false, true] {
-            for (color_blind, high_contrast) in
-                [(false, false), (true, false), (false, true), (true, true)]
-            {
+            for high_contrast in [false, true] {
                 let look = Look {
-                    color_blind,
                     high_contrast,
                     ..Default::default()
                 };
@@ -833,7 +790,9 @@ mod tests {
                     // the text on every line color at 4.5:1 (1.4.3).
                     let min = if high_contrast { 4.5 } else { 3.0 };
                     if ratio < min {
-                        low.push(format!("dark {dark}, cb {color_blind}, hc {high_contrast}: {name} {ratio:.2}:1"));
+                        low.push(format!(
+                            "dark {dark}, hc {high_contrast}: {name} {ratio:.2}:1"
+                        ));
                     }
                 }
             }
@@ -841,11 +800,8 @@ mod tests {
         assert!(low.is_empty(), "{}", low.join("\n"));
         // The changed words still stand out on their lines in every look.
         for dark in [false, true] {
-            for (color_blind, high_contrast) in
-                [(false, false), (true, false), (false, true), (true, true)]
-            {
+            for high_contrast in [false, true] {
                 let look = Look {
-                    color_blind,
                     high_contrast,
                     ..Default::default()
                 };
@@ -870,55 +826,9 @@ mod tests {
     }
 
     #[test]
-    fn color_blind_and_high_contrast_looks_change_the_diff_colors() {
+    fn high_contrast_look_strengthens_the_diff_colors() {
         for dark in [false, true] {
-            let cb = colors_for(
-                dark,
-                Look {
-                    color_blind: true,
-                    ..Default::default()
-                },
-            );
-            // Added lines lean blue and removed lines orange, rather than green and red.
-            assert!(cb.added.b() > cb.added.g() && cb.added.b() > cb.added.r());
-            assert!(cb.removed.r() > cb.removed.b() && cb.removed.g() > cb.removed.b());
             let plain = colors_for(dark, Look::default());
-            assert!(plain.added.g() > plain.added.b());
-            // The status colors drawn from the palette change too.
-            let cb_palette = palette_for(
-                dark,
-                Look {
-                    color_blind: true,
-                    ..Default::default()
-                },
-            );
-            assert_eq!(
-                (cb_palette.success, cb_palette.danger),
-                (cb.ui.success, cb.ui.danger)
-            );
-            assert_ne!(cb_palette.success, plain.ui.success);
-            // No two of the colors that mark lines look alike.
-            let far = |a: Color32, b: Color32| {
-                let d = |x: u8, y: u8| (x as i32 - y as i32).abs();
-                d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b()) > 24
-            };
-            let rows = [
-                cb.diff,
-                cb.added,
-                cb.removed,
-                cb.conflict,
-                cb.moved,
-                cb.missing,
-            ];
-            for (i, &a) in rows.iter().enumerate() {
-                for &b in &rows[i + 1..] {
-                    assert!(far(a, b), "{a:?} and {b:?} look alike");
-                }
-            }
-            for hl in [cb.inline, cb.inline_added, cb.inline_removed] {
-                assert!(far(cb.find_hit, hl), "search hits vanish on {hl:?}");
-            }
-
             let hc = palette_for(
                 dark,
                 Look {
@@ -957,7 +867,7 @@ mod tests {
             let d = |x: u8, y: u8| (x as i32 - y as i32).abs();
             d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b())
         };
-        for bits in 0..16 {
+        for bits in 0..8 {
             for dark in [false, true] {
                 let p = palette_for(dark, Look::from_bits(bits));
                 // Rest, hover and pressed differ, for neutral and accent controls.

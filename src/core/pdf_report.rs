@@ -92,8 +92,8 @@ pub struct PdfOptions {
     pub layout: Layout,
     /// Unchanged lines shown around each difference; `None` shows the whole file.
     pub context: Option<usize>,
-    /// Blue and orange instead of green and red, as the color-blind setting of the program.
-    pub color_blind: bool,
+    /// Light theme colors used for printed differences.
+    pub theme: Option<crate::ui::theme_file::CustomTheme>,
 }
 
 impl Default for PdfOptions {
@@ -103,7 +103,7 @@ impl Default for PdfOptions {
             portrait: false,
             layout: Layout::SideBySide,
             context: Some(3),
-            color_blind: false,
+            theme: None,
         }
     }
 }
@@ -182,33 +182,74 @@ struct Palette {
     chg: (Color, Color, Color),
     conf: (Color, Color, Color),
     ign: (Color, Color, Color),
+    status: [Color; 4],
 }
 
 impl Palette {
-    fn new(color_blind: bool) -> Palette {
-        // Color-blind: blue and orange, changes in purple and conflicts in yellow, as the
-        // program's own color-blind colors.
-        let (add, del, chg, conf) = if color_blind {
-            (
-                ((0xe3, 0xf0, 0xfa), (0xa8, 0xd0, 0xee), (0x00, 0x72, 0xb2)),
-                ((0xfd, 0xee, 0xdd), (0xf5, 0xc4, 0x8a), (0xd5, 0x5e, 0x00)),
-                ((0xeb, 0xdd, 0xf9), (0xd3, 0xc0, 0xf0), (0x7b, 0x5b, 0xc4)),
-                ((0xfa, 0xf5, 0xc4), (0xf0, 0xe4, 0x42), (0xa8, 0x92, 0x00)),
-            )
-        } else {
-            (
-                ((0xe7, 0xf7, 0xed), (0xa9, 0xe5, 0xbf), (0x16, 0xa3, 0x4a)),
-                ((0xfd, 0xec, 0xee), (0xf5, 0xb8, 0xc1), (0xdc, 0x26, 0x26)),
-                ((0xff, 0xf5, 0xdc), (0xf6, 0xd9, 0x8a), (0xb4, 0x6a, 0x00)),
-                ((0xff, 0xe0, 0xe0), (0xf5, 0xa0, 0xa0), (0xb9, 0x1c, 0x1c)),
-            )
-        };
+    fn new(theme: Option<&crate::ui::theme_file::CustomTheme>) -> Palette {
+        if let Some(theme) = theme.filter(|t| !t.is_default()) {
+            let c = crate::ui::theme::custom_colors(false, theme);
+            let rgb = |c: egui::Color32| (c.r(), c.g(), c.b());
+            let background = |c: egui::Color32| {
+                let alpha = f32::from(c.a()) / 255.0;
+                let composite = |v: u8| {
+                    (f32::from(v) + 255.0 * (1.0 - alpha))
+                        .round()
+                        .clamp(0.0, 255.0) as u8
+                };
+                let opaque =
+                    egui::Color32::from_rgb(composite(c.r()), composite(c.g()), composite(c.b()));
+                rgb(crate::ui::theme::readable(
+                    opaque,
+                    egui::Color32::from_rgb(BLACK.0, BLACK.1, BLACK.2),
+                    egui::Color32::WHITE,
+                    4.5,
+                ))
+            };
+            return Palette {
+                add: (
+                    background(c.added),
+                    background(c.inline_added),
+                    rgb(c.ui.success),
+                ),
+                del: (
+                    background(c.removed),
+                    background(c.inline_removed),
+                    rgb(c.ui.danger),
+                ),
+                chg: (background(c.diff), background(c.inline), rgb(c.change_bar)),
+                conf: (
+                    background(c.conflict),
+                    background(c.conflict_sel),
+                    rgb(c.conflict_bar),
+                ),
+                ign: (background(c.ignored), background(c.ignored), DIM),
+                status: [
+                    (0x00, 0x72, 0xb2),
+                    (0xd5, 0x5e, 0x00),
+                    (0x7b, 0x5b, 0xc4),
+                    (0xa8, 0x00, 0x60),
+                ],
+            };
+        }
+        let (add, del, chg, conf) = (
+            ((0xe7, 0xf7, 0xed), (0xa9, 0xe5, 0xbf), (0x16, 0xa3, 0x4a)),
+            ((0xfd, 0xec, 0xee), (0xf5, 0xb8, 0xc1), (0xdc, 0x26, 0x26)),
+            ((0xff, 0xf5, 0xdc), (0xf6, 0xd9, 0x8a), (0xb4, 0x6a, 0x00)),
+            ((0xff, 0xe0, 0xe0), (0xf5, 0xa0, 0xa0), (0xb9, 0x1c, 0x1c)),
+        );
         Palette {
             add,
             del,
             chg,
             conf,
             ign: ((0xee, 0xf0, 0xfb), (0xd8, 0xdc, 0xf5), (0x5b, 0x6c, 0xff)),
+            status: [
+                (0x16, 0xa3, 0x4a),
+                (0xd9, 0x77, 0x06),
+                (0x7c, 0x3a, 0xed),
+                (0xdc, 0x26, 0x26),
+            ],
         }
     }
 
@@ -847,8 +888,6 @@ struct Writer<'a> {
     date: String,
     /// The compared sides, in the header of each page; empty when their paths are hidden.
     subject: Vec<String>,
-    /// Whether the statuses of files have the color-blind colors.
-    color_blind: bool,
     /// How far the content keeps from the left and right margins, for parts set side by side.
     inset: (f32, f32),
     /// The backgrounds of line numbers that the next unchanged line may extend: the page and
@@ -891,11 +930,10 @@ impl<'a> Writer<'a> {
             pages: Vec::new(),
             y: 0.0,
             marks: Vec::new(),
-            palette: Palette::new(opts.color_blind),
+            palette: Palette::new(opts.theme.as_ref()),
             title: title.to_owned(),
             date: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
             subject: Vec::new(),
-            color_blind: opts.color_blind,
             inset: (0.0, 0.0),
             gutters: Vec::new(),
             diff_level: 0,
@@ -1032,18 +1070,13 @@ impl<'a> Writer<'a> {
         self.gutters.push((page, at, x, y + h));
     }
 
-    /// The color of the status of a file, for its dot and its count: with the color-blind
-    /// setting, blue, orange, purple and yellow, as the differences have.
+    /// The color of a file status, for its dot and count.
     fn class_color(&self, class: &str) -> Color {
-        match (class, self.color_blind) {
-            ("identical", false) => (0x16, 0xa3, 0x4a),
-            ("different", false) => (0xd9, 0x77, 0x06),
-            ("unique", false) => (0x7c, 0x3a, 0xed),
-            ("error", false) => (0xdc, 0x26, 0x26),
-            ("identical", true) => (0x00, 0x72, 0xb2),
-            ("different", true) => (0xd5, 0x5e, 0x00),
-            ("unique", true) => (0x7b, 0x5b, 0xc4),
-            ("error", true) => (0xa8, 0x92, 0x00),
+        match class {
+            "identical" => self.palette.status[0],
+            "different" => self.palette.status[1],
+            "unique" => self.palette.status[2],
+            "error" => self.palette.status[3],
             _ => DIM,
         }
     }
@@ -2872,6 +2905,68 @@ fn table_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_palette_uses_the_light_colors_of_accessible_themes() {
+        for text in [
+            include_str!("../../assets/themes/colorblind-blue-orange.json"),
+            include_str!("../../assets/themes/colorblind-teal-rose.json"),
+        ] {
+            let imported = crate::ui::theme_file::import(text).unwrap();
+            let theme = imported.light.as_ref().unwrap();
+            let colors = crate::ui::theme::custom_colors(false, theme);
+            let palette = Palette::new(Some(theme));
+            assert_eq!(
+                palette.add.0,
+                (colors.added.r(), colors.added.g(), colors.added.b())
+            );
+            assert_eq!(
+                palette.del.0,
+                (colors.removed.r(), colors.removed.g(), colors.removed.b())
+            );
+        }
+    }
+
+    #[test]
+    fn pdf_theme_backgrounds_remain_readable_and_statuses_distinct() {
+        let mut theme = crate::ui::theme_file::CustomTheme::default();
+        for key in [
+            "added",
+            "removed",
+            "diff",
+            "inline",
+            "inline_added",
+            "inline_removed",
+            "conflict",
+            "conflict_sel",
+            "ignored",
+        ] {
+            theme.diff.insert(key.into(), "#000000".into());
+        }
+        let palette = Palette::new(Some(&theme));
+        let text = egui::Color32::from_rgb(BLACK.0, BLACK.1, BLACK.2);
+        for (bg, mark, _) in [
+            palette.add,
+            palette.del,
+            palette.chg,
+            palette.conf,
+            palette.ign,
+        ] {
+            for color in [bg, mark] {
+                assert!(
+                    crate::ui::theme::contrast_ratio(
+                        text,
+                        egui::Color32::from_rgb(color.0, color.1, color.2)
+                    ) >= 4.5
+                );
+            }
+        }
+        for palette in [palette, Palette::new(None)] {
+            for (i, color) in palette.status.iter().enumerate() {
+                assert!(!palette.status[i + 1..].contains(color));
+            }
+        }
+    }
     use crate::core::diff::compute;
 
     fn v(lines: &[&str]) -> Vec<String> {
@@ -2965,7 +3060,6 @@ mod tests {
             page: PageSize::Letter,
             portrait: true,
             layout: Layout::Unified,
-            color_blind: true,
             ..Default::default()
         };
         let pdf = report(&v(&["a", "old"]), &v(&["a", "new"]), &opts);

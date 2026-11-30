@@ -897,7 +897,6 @@ const OPT_INDEX: &[(OptTab, &str)] = &[
     (OptTab::General, "view.location_pane"),
     (OptTab::General, "view.whitespace"),
     (OptTab::General, "view.syntax"),
-    (OptTab::General, "opt.color_blind"),
     (OptTab::General, "opt.high_contrast"),
     (OptTab::General, "opt.reduce_motion"),
     (OptTab::General, "opt.compact"),
@@ -8308,6 +8307,8 @@ impl OxideMergeApp {
         self.cfg.dark_colors = c.dark_colors;
         self.cfg.theme = c.theme;
         self.cfg.kde_colors = c.kde_colors;
+        self.cfg.previous_theme = c.previous_theme;
+        self.cfg.migrated_accessible_kde = c.migrated_accessible_kde;
         self.cfg.dark_mode = c.dark_mode;
     }
 
@@ -8656,7 +8657,7 @@ impl OxideMergeApp {
                 out.push(entry(Icon::Inline, label, detail, PaletteAction::Inline));
             }
         }
-        let toggles: [(&str, ConfigFlag); 16] = [
+        let toggles: [(&str, ConfigFlag); 15] = [
             ("view.line_numbers", |c| &mut c.show_line_numbers),
             ("view.location_pane", |c| &mut c.show_location_pane),
             ("view.line_detail", |c| &mut c.show_line_detail),
@@ -8669,7 +8670,6 @@ impl OxideMergeApp {
             ("menu.pdf_letter", |c| &mut c.pdf_letter),
             ("menu.report_hide_paths", |c| &mut c.report_hide_paths),
             ("menu.remote_in_place", |c| &mut c.remote_in_place),
-            ("opt.color_blind", |c| &mut c.color_blind_colors),
             ("opt.high_contrast", |c| &mut c.high_contrast),
             ("opt.reduce_motion", |c| &mut c.reduce_motion),
             ("opt.compact", |c| &mut c.compact_density),
@@ -9285,12 +9285,12 @@ impl OxideMergeApp {
             return;
         }
         let mut pdf = PdfOptions {
+            theme: Some(self.cfg.light_colors.clone()),
             page: if self.cfg.pdf_letter {
                 PageSize::Letter
             } else {
                 PageSize::A4
             },
-            color_blind: self.cfg.color_blind_colors,
             ..Default::default()
         };
         let lang = crate::i18n::current_language().to_string();
@@ -13304,7 +13304,6 @@ impl OxideMergeApp {
                                         });
                                     });
                                     ui.label(egui::RichText::new(tr("opt.accessibility")).strong());
-                                    ui.checkbox(&mut c.color_blind_colors, tr("opt.color_blind"));
                                     ui.checkbox(&mut c.high_contrast, tr("opt.high_contrast"));
                                     ui.checkbox(&mut c.reduce_motion, tr("opt.reduce_motion"));
                                     ui.checkbox(&mut c.compact_density, tr("opt.compact"));
@@ -13550,6 +13549,8 @@ impl OxideMergeApp {
                         let defaults = Config {
                             light_colors: std::mem::take(&mut d.cfg.light_colors),
                             dark_colors: std::mem::take(&mut d.cfg.dark_colors),
+                            previous_theme: d.cfg.previous_theme.take(),
+                            migrated_accessible_kde: d.cfg.migrated_accessible_kde,
                             recent_paths: std::mem::take(&mut d.cfg.recent_paths),
                             recent_compares: std::mem::take(&mut d.cfg.recent_compares),
                             recent_remotes: std::mem::take(&mut d.cfg.recent_remotes),
@@ -14460,6 +14461,23 @@ impl eframe::App for OxideMergeApp {
         let dark = kde
             .and_then(|k| k.dark.as_ref())
             .unwrap_or(&shown.dark_colors);
+        let overlay = |base: &crate::ui::theme_file::CustomTheme,
+                       migrated: &crate::ui::theme_file::CustomTheme| {
+            let mut result = base.clone();
+            result.diff.extend(migrated.diff.clone());
+            for key in ["success", "danger"] {
+                if let Some(color) = migrated.ui.get(key) {
+                    result.ui.insert(key.to_owned(), color.clone());
+                }
+            }
+            result
+        };
+        let light_overlay = (shown.migrated_accessible_kde && kde.is_some())
+            .then(|| overlay(light, &shown.light_colors));
+        let dark_overlay = (shown.migrated_accessible_kde && kde.is_some())
+            .then(|| overlay(dark, &shown.dark_colors));
+        let light = light_overlay.as_ref().unwrap_or(light);
+        let dark = dark_overlay.as_ref().unwrap_or(dark);
         let colors_changed = self
             .applied_colors
             .as_ref()

@@ -360,6 +360,17 @@ impl RecentRemote {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
+pub struct PreviousTheme {
+    pub light: CustomTheme,
+    pub dark: CustomTheme,
+    pub kde: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Config {
     /// Language code ("" = follow the system language).
@@ -373,6 +384,11 @@ pub struct Config {
     /// Theme colors changed in the theme editor for the dark appearance (none = built-in).
     #[serde(skip_serializing_if = "CustomTheme::is_default")]
     pub dark_colors: CustomTheme,
+    /// Theme colors retained when the former accessibility option was migrated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_theme: Option<PreviousTheme>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub migrated_accessible_kde: bool,
     /// Colors follow the KDE Plasma color scheme, and its light or dark appearance, instead.
     pub kde_colors: bool,
     /// Font of menus, dialogs, lists and toolbars.
@@ -411,8 +427,6 @@ pub struct Config {
     /// highlighting, which says so in the status bar.
     pub highlight_limit_mb: u32,
     pub show_location_pane: bool,
-    /// Diff colors told apart without red and green: blue for added, orange for removed.
-    pub color_blind_colors: bool,
     pub high_contrast: bool,
     /// No animated scrolling or pulsing indicators.
     pub reduce_motion: bool,
@@ -468,6 +482,8 @@ impl Default for Config {
             dark_mode: false,
             light_colors: CustomTheme::default(),
             dark_colors: CustomTheme::default(),
+            previous_theme: None,
+            migrated_accessible_kde: false,
             kde_colors: false,
             ui_font: FontChoice::default(),
             code_font: FontChoice::default(),
@@ -494,7 +510,6 @@ impl Default for Config {
             syntax_highlight: true,
             highlight_limit_mb: crate::ui::syntax::DEFAULT_LIMIT_MB,
             show_location_pane: true,
-            color_blind_colors: false,
             high_contrast: false,
             reduce_motion: false,
             compact_density: false,
@@ -665,6 +680,8 @@ impl Config {
             }
         }
         let has_theme = value.get("theme").is_some();
+        let old_color_blind =
+            value.get("color_blind_colors").and_then(|v| v.as_bool()) == Some(true);
         // Settings from before the interface and code fonts: a code size other than the
         // default, in egui points, becomes the code font's size.
         let old_font_size = value
@@ -674,6 +691,34 @@ impl Config {
             .map(|px| px as f32)
             .filter(|px| *px > 0.0 && (*px - crate::ui::system_fonts::CLASSIC_PX).abs() > 0.01);
         let mut cfg: Config = serde_json::from_value(value).ok()?;
+        if old_color_blind {
+            if let Ok(preset) = crate::ui::theme_file::import(include_str!(
+                "../assets/themes/colorblind-blue-orange.json"
+            )) {
+                cfg.previous_theme = Some(PreviousTheme {
+                    light: cfg.light_colors.clone(),
+                    dark: cfg.dark_colors.clone(),
+                    kde: cfg.kde_colors,
+                });
+                cfg.migrated_accessible_kde = cfg.kde_colors;
+                for (current, accessible) in [
+                    (&mut cfg.light_colors, preset.light),
+                    (&mut cfg.dark_colors, preset.dark),
+                ] {
+                    if let Some(accessible) = accessible {
+                        if current.name.is_empty() {
+                            current.name = accessible.name.clone();
+                        }
+                        current.diff.extend(accessible.diff);
+                        for key in ["success", "danger"] {
+                            if let Some(color) = accessible.ui.get(key) {
+                                current.ui.insert(key.to_owned(), color.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Settings from before the theme choice existed: keep an explicit dark mode.
         if !has_theme && cfg.dark_mode {
             cfg.theme = ThemeMode::Dark;
@@ -927,6 +972,22 @@ mod tests {
         assert_eq!(cfg.theme, ThemeMode::System);
         let cfg = Config::parse(r#"{"dark_mode": true, "theme": "System"}"#).unwrap();
         assert_eq!(cfg.theme, ThemeMode::System);
+    }
+
+    #[test]
+    fn old_color_blind_setting_migrates_both_appearances_and_keeps_other_colors() {
+        let cfg = Config::parse(r##"{"color_blind_colors":true,"kde_colors":true,"light_colors":{"name":"Mine","ui":{"surface":"#123456"},"diff":{"added":"#00FF00"}}}"##).unwrap();
+        assert!(cfg.kde_colors && cfg.migrated_accessible_kde);
+        let previous = cfg.previous_theme.as_ref().unwrap();
+        assert!(previous.kde);
+        assert_eq!(previous.light.diff.get("added").unwrap(), "#00FF00");
+        assert_eq!(cfg.light_colors.name, "Mine");
+        assert_eq!(cfg.light_colors.ui.get("surface").unwrap(), "#123456");
+        assert_ne!(cfg.light_colors.diff.get("added").unwrap(), "#00FF00");
+        assert!(!cfg.dark_colors.diff.is_empty());
+        let saved = serde_json::to_string(&cfg).unwrap();
+        assert!(!saved.contains("color_blind_colors"));
+        assert_eq!(Config::parse(&saved).unwrap(), cfg);
     }
 
     #[test]

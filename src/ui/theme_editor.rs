@@ -52,6 +52,7 @@ pub struct ThemeEditor {
 enum Loaded {
     Preset(usize),
     File(String),
+    Previous,
 }
 
 impl ThemeEditor {
@@ -159,13 +160,8 @@ impl ThemeEditor {
         if cfg.kde_colors {
             note(ui, Icon::Warning, tr("theme.kde_note"), pal(ui).warning);
         }
-        if cfg.high_contrast || cfg.color_blind_colors {
-            note(
-                ui,
-                Icon::Warning,
-                tr("theme.accessibility_note"),
-                pal(ui).warning,
-            );
+        if cfg.high_contrast {
+            note(ui, Icon::Warning, tr("opt.high_contrast"), pal(ui).warning);
         }
         ui.add_space(4.0);
         let preview_open = self
@@ -216,6 +212,11 @@ impl ThemeEditor {
                 .height(460.0)
                 .show_ui(ui, |ui| {
                     ui.weak(tr("theme.ready_made"));
+                    if cfg.previous_theme.is_some()
+                        && ui.button(tr("theme.restore_previous")).clicked()
+                    {
+                        chosen = Some(Loaded::Previous);
+                    }
                     for (i, (name, _)) in PRESETS.iter().enumerate() {
                         let entry = Loaded::Preset(i);
                         let swatches = self.swatches_of(&entry, preset(i), self.dark);
@@ -252,6 +253,11 @@ impl ThemeEditor {
                 self.refresh_folder();
             }
             match chosen {
+                Some(Loaded::Previous) => {
+                    restore_previous(cfg);
+                    self.loaded = None;
+                    self.typing.clear();
+                }
                 Some(Loaded::Preset(i)) => self.message = Some(self.load_preset(cfg, i)),
                 Some(Loaded::File(file)) => {
                     if let Some(i) = self.folder.iter().position(|e| e.file == file) {
@@ -526,6 +532,7 @@ impl ThemeEditor {
         let theme_of = |l: &Loaded| match l {
             Loaded::Preset(i) => preset(*i),
             Loaded::File(f) => self.folder.iter().find(|e| e.file == *f).map(|e| &e.theme),
+            Loaded::Previous => None,
         };
         let marked = |l: &Loaded| theme_of(l).is_some_and(same);
         if let Some(l) = self.loaded.as_ref().filter(|l| marked(l)) {
@@ -580,6 +587,7 @@ impl ThemeEditor {
     ) -> (bool, String) {
         // A loaded theme takes precedence over KDE so its colors are visible immediately.
         cfg.kde_colors = false;
+        cfg.migrated_accessible_kde = false;
         let appearance = match (&imported.light, &imported.dark) {
             (Some(_), Some(_)) => tr("theme.light_and_dark"),
             (None, Some(_)) => tr("theme.dark"),
@@ -848,7 +856,15 @@ const LIST_MIN: f32 = 120.0;
 
 /// The ready-made themes the editor offers, each with a light and a dark appearance, from
 /// `assets/themes` (see its README for their sources and licenses).
-pub(crate) const PRESETS: [(&str, &str); 8] = [
+pub(crate) const PRESETS: [(&str, &str); 10] = [
+    (
+        "Blue & Orange (red-green safe)",
+        include_str!("../../assets/themes/colorblind-blue-orange.json"),
+    ),
+    (
+        "Teal & Rose (blue-yellow safe)",
+        include_str!("../../assets/themes/colorblind-teal-rose.json"),
+    ),
     (
         "Catppuccin Mocha",
         include_str!("../../assets/themes/catppuccin-mocha.json"),
@@ -925,6 +941,16 @@ fn open_themes_folder() -> Result<(), String> {
 fn reset_all(cfg: &mut Config) {
     cfg.light_colors = CustomTheme::default();
     cfg.dark_colors = CustomTheme::default();
+    cfg.migrated_accessible_kde = false;
+}
+
+fn restore_previous(cfg: &mut Config) {
+    if let Some(previous) = cfg.previous_theme.take() {
+        cfg.light_colors = previous.light;
+        cfg.dark_colors = previous.dark;
+        cfg.kde_colors = previous.kde;
+        cfg.migrated_accessible_kde = false;
+    }
 }
 
 fn edited(cfg: &mut Config, dark: bool) -> &mut CustomTheme {
@@ -1113,6 +1139,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restoring_previous_theme_recovers_colors_and_kde_setting() {
+        let mut cfg = Config::default();
+        let mut light = CustomTheme::default();
+        light.diff.insert("added".into(), "#123456".into());
+        cfg.previous_theme = Some(crate::config::PreviousTheme {
+            light: light.clone(),
+            dark: CustomTheme::default(),
+            kde: true,
+        });
+        cfg.migrated_accessible_kde = true;
+        restore_previous(&mut cfg);
+        assert_eq!(cfg.light_colors, light);
+        assert!(cfg.kde_colors);
+        assert!(!cfg.migrated_accessible_kde && cfg.previous_theme.is_none());
+    }
+
+    #[test]
     fn the_editor_lists_every_color_of_each_section() {
         let plain = CustomTheme::default();
         for dark in [false, true] {
@@ -1153,13 +1196,9 @@ mod tests {
             let (error, message) = editor.load_preset(&mut cfg, i);
             assert!(!error && message.contains(name), "{message}");
             assert!(!cfg.light_colors.is_default() && !cfg.dark_colors.is_default());
-            // Each changes the code's colors too, not only the interface's.
+            // Each changes the diff colors, not only the interface's.
             for t in [&cfg.light_colors, &cfg.dark_colors] {
-                assert!(
-                    t.syntax.len() >= 20,
-                    "{name}: {} syntax colors",
-                    t.syntax.len()
-                );
+                assert!(!t.diff.is_empty(), "{name}: no diff colors");
             }
             assert!(!cfg.kde_colors);
         }

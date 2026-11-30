@@ -6424,14 +6424,12 @@ fn theme_editor_opens_from_general_and_returns_to_the_options_draft() {
     draft.theme = crate::config::ThemeMode::Light;
     draft.tab_size = 8;
     draft.high_contrast = true;
-    draft.color_blind_colors = true;
     gui.settle();
     gui.click(tr("theme.edit"));
     assert!(gui.shows_text(tr("theme.editor")));
     let (_, look) = gui.app.visuals_dark.unwrap();
-    assert!(look.high_contrast && look.color_blind);
+    assert!(look.high_contrast);
     assert!(!gui.app.stored_cfg().high_contrast);
-    assert!(!gui.app.stored_cfg().color_blind_colors);
     gui.click(tr("theme.dark"));
     gui.click(tr("btn.cancel"));
     let dialog = gui.app.options_dlg.as_ref().unwrap();
@@ -9331,7 +9329,7 @@ fn check_boxes_report_their_state() {
     );
 }
 
-/// Each accessibility look (colour-blind colours, high contrast, reduced motion, compact rows),
+/// Each accessibility look (high contrast, reduced motion, compact rows),
 /// alone, with large text on a short window: no control is crowded or cut off. Reduced motion
 /// also turns animation off.
 #[test]
@@ -9343,8 +9341,7 @@ fn accessibility_looks_fit_large_text_and_short_windows() {
         &[("a.txt", "one\ntwo\nthree\n"), ("b.txt", "one\n2\nthree\n")],
     );
     type Look = (&'static str, fn(&mut Config));
-    let looks: [Look; 4] = [
-        ("color blind", |c| c.color_blind_colors = true),
+    let looks: [Look; 3] = [
         ("high contrast", |c| c.high_contrast = true),
         ("reduced motion", |c| c.reduce_motion = true),
         ("compact", |c| c.compact_density = true),

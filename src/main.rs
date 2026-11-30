@@ -511,7 +511,7 @@ fn is_pdf(path: &std::path::Path) -> bool {
     core::text::extension(path) == "pdf"
 }
 
-/// How a .pdf report is laid out, from the command line and the color-blind setting.
+/// How a .pdf report is laid out, from the command line.
 fn pdf_options(cli: &Cli, cfg: &Config) -> core::pdf_report::PdfOptions {
     use core::pdf_report::{Layout, PageSize, PdfOptions};
     PdfOptions {
@@ -526,7 +526,7 @@ fn pdf_options(cli: &Cli, cfg: &Config) -> core::pdf_report::PdfOptions {
             Layout::SideBySide
         },
         context: (!cli.whole_file).then_some(cli.context),
-        color_blind: cfg.color_blind_colors,
+        theme: Some(cfg.light_colors.clone()),
     }
 }
 
