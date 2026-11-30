@@ -193,7 +193,12 @@ fn held(snapshot: &Path) -> Option<bool> {
         .open(lock_path(snapshot))
         .ok()?;
     match file.try_lock() {
-        Ok(()) => Some(false),
+        Ok(()) => {
+            // Release the probe before closing the handle. A concurrent fork can briefly
+            // inherit a copy of the handle, even though it is closed on exec.
+            let _ = file.unlock();
+            Some(false)
+        }
         Err(std::fs::TryLockError::WouldBlock) => Some(true),
         Err(std::fs::TryLockError::Error(_)) => None,
     }
@@ -580,7 +585,18 @@ mod tests {
 
         write(dir, name, Snapshot::new(Vec::new(), 0, 0)).unwrap();
         drop(held);
-        assert_eq!(abandoned(dir, "x", SystemTime::now()).len(), 1);
+        // A concurrent process spawn can temporarily inherit the handle before exec.
+        // Give that window time to close, without aging the fresh snapshot.
+        let now = SystemTime::now();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let found = abandoned(dir, "x", now);
+            if !found.is_empty() || std::time::Instant::now() >= deadline {
+                assert_eq!(found.len(), 1);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         forget(&dir.join(name));
         assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
     }

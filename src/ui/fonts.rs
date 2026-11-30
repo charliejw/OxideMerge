@@ -597,9 +597,15 @@ pub fn document_fonts(lang: &str) -> crate::core::pdf_report::Fonts {
     use crate::core::pdf_report::Fonts;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<(String, Families), Fonts>>> = OnceLock::new();
+    // Fonts installed or removed while running give another generation, read again.
+    type Key = (String, Families, u64);
+    static CACHE: OnceLock<Mutex<HashMap<Key, Fonts>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
-    let key = (lang.to_string(), document_families());
+    let key = (
+        lang.to_string(),
+        document_families(),
+        crate::ui::system_fonts::generation(),
+    );
     if let Some(fonts) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return fonts.clone();
     }
@@ -656,16 +662,14 @@ fn load_document_fonts(lang: &str, families: &Families) -> crate::core::pdf_repo
             .iter()
             .find_map(|&path| Some((path.to_string(), read(path)?)))
     };
-    // The face of a family, keyed like a path so that a fallback in the same file shares it.
+    // The face of a family, keyed like a fallback face so that the same face is shared.
     let family = |name: &str| {
         let face = crate::ui::system_fonts::face(name, 400)?;
         embeddable(&face.bytes, face.index).then(|| {
-            let key = if face.index == 0 {
-                face.path
-            } else {
-                format!("{}#{}", face.path, face.index)
-            };
-            (key, file(face.bytes, face.index))
+            (
+                face_key(&face.path, face.index),
+                file(face.bytes, face.index),
+            )
         })
     };
     let mono = family(&families.code).or_else(|| first(MONO_FONTS));
@@ -676,7 +680,8 @@ fn load_document_fonts(lang: &str, families: &Families) -> crate::core::pdf_repo
     for f in fallbacks(lang) {
         if embeddable(&f.bytes, f.index) {
             let (bytes, index) = (f.bytes, f.index);
-            add_first(vec![f.path], &primaries, &mut seen, &mut rest, |_| {
+            let key = face_key(&f.path, f.index);
+            add_first(vec![key], &primaries, &mut seen, &mut rest, |_| {
                 Some(file(bytes.clone(), index))
             });
         }
@@ -712,6 +717,16 @@ fn load_document_fonts(lang: &str, families: &Families) -> crate::core::pdf_repo
             &rest,
             builtin(&["Ubuntu-Light", "NotoEmoji-Regular"]),
         ),
+    }
+}
+
+/// A face of a font file, told apart from the file's other faces: the path, and the index of
+/// any face but the first.
+fn face_key(path: &str, index: u32) -> String {
+    if index == 0 {
+        path.to_string()
+    } else {
+        format!("{path}#{index}")
     }
 }
 
@@ -862,6 +877,30 @@ mod tests {
             assert_eq!((*report.mono[0].data).as_ref(), face.bytes.as_slice());
             assert_eq!((*report.sans[0].data).as_ref(), face.bytes.as_slice());
         }
+    }
+
+    /// Two faces of one collection are two fonts: a fallback is not taken for the code or UI
+    /// font just because it sits in the same file.
+    #[test]
+    fn faces_of_one_collection_are_told_apart() {
+        use crate::core::pdf_report::FontFile;
+        let font = |byte: u8| FontFile {
+            data: Arc::new(vec![byte]),
+            index: 0,
+        };
+        let primaries = vec![(face_key("cjk.ttc", 0), font(1))];
+        let mut seen = std::collections::HashSet::new();
+        let mut rest = Vec::new();
+        add_first(
+            vec![face_key("cjk.ttc", 2)],
+            &primaries,
+            &mut seen,
+            &mut rest,
+            |_| Some(font(2)),
+        );
+        assert_eq!((*rest[0].data).as_ref(), [2]);
+        assert_eq!(face_key("a.ttc", 0), "a.ttc");
+        assert_eq!(face_key("a.ttc", 3), "a.ttc#3");
     }
 
     #[test]

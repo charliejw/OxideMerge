@@ -26,10 +26,12 @@ release on GitHub uses its section of this file as the release notes.
   Francisco on macOS), found in the system and user font folders, so the application no longer
   falls back to its built-in fonts where the fonts sit at other paths, as on openSUSE. The family
   lists every installed font, fixed-width ones first for code. The size is picked from common sizes
-  or stepped a point at a time with − and +: 6 to 24 pt for the interface, 6 to 40 pt for code. A
-  reset button goes back to the desktop's font, and a sample line shows the code font. Controls
-  grow with a bigger interface font so its text isn't cut off, while icons keep their size. PDF
-  reports embed the same fonts where their licences allow.
+  or stepped a point at a time with − and +: 6 pt to 24 pt on macOS and 18 pt elsewhere for the
+  interface, 6 to 40 pt for code. A reset button goes back to the desktop's font, and a sample line
+  shows the code font. Controls grow with a bigger interface font so its text isn't cut off, and so
+  does the smallest window, up to what the screen holds, while icons keep their size. Fonts that
+  follow the desktop follow its changes within a few seconds, and fonts installed while the app
+  runs can be picked without a restart. PDF reports embed the same fonts where their licences allow.
 - Thanks to [midvok](https://github.com/midvok) for recommending the system and custom fonts in
   [issue #2](https://github.com/kuopinghsu/OxideMerge/issues/2).
 - *Themes* in the theme editor loads one of eight popular themes built into OxideMerge,

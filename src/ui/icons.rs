@@ -11,6 +11,8 @@ pub enum Icon {
     Next,
     /// Disclosure of a collapsed tree row.
     ChevronRight,
+    ChevronLeft,
+    MoreHorizontal,
     Last,
     PrevConflict,
     NextConflict,
@@ -38,7 +40,6 @@ pub enum Icon {
     Folder,
     File,
     Plus,
-    Minus,
     Lock,
     Unlock,
     Eye,
@@ -75,11 +76,13 @@ pub enum Icon {
 
 #[cfg(test)]
 impl Icon {
-    pub const ALL: [Icon; 59] = [
+    pub const ALL: [Icon; 60] = [
         Icon::First,
         Icon::Prev,
         Icon::Next,
         Icon::ChevronRight,
+        Icon::ChevronLeft,
+        Icon::MoreHorizontal,
         Icon::Last,
         Icon::PrevConflict,
         Icon::NextConflict,
@@ -106,7 +109,6 @@ impl Icon {
         Icon::Folder,
         Icon::File,
         Icon::Plus,
-        Icon::Minus,
         Icon::Lock,
         Icon::Unlock,
         Icon::Eye,
@@ -236,6 +238,12 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Prev => g.line(&[(6.0, 15.0), (12.0, 9.0), (18.0, 15.0)]),
         Icon::Next => g.line(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]),
         Icon::ChevronRight => pen.line(&[(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)]),
+        Icon::ChevronLeft => pen.line(&[(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)]),
+        Icon::MoreHorizontal => {
+            for x in [4.0, 8.0, 12.0] {
+                pen.dot(x, 8.0, 1.1);
+            }
+        }
         Icon::Last => {
             pen.line(&[(4.0, 4.5), (8.0, 8.5), (12.0, 4.5)]);
             pen.line(&[(4.0, 12.0), (12.0, 12.0)]);
@@ -382,7 +390,6 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             g.line(&[(12.0, 4.0), (12.0, 20.0)]);
             g.line(&[(4.0, 12.0), (20.0, 12.0)]);
         }
-        Icon::Minus => g.line(&[(4.0, 12.0), (20.0, 12.0)]),
         Icon::Lock | Icon::Unlock => {
             pen.closed(&[(3.5, 7.5), (12.5, 7.5), (12.5, 14.0), (3.5, 14.0)]);
             let mut shackle = vec![(10.8, 7.5)];

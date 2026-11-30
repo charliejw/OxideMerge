@@ -5897,12 +5897,12 @@ fn tabs_switch_and_ask_before_closing_with_unsaved_changes() {
         &[
             ("a1.txt", "x\n1\n"),
             ("a2.txt", "x\n2\n"),
-            ("b1.txt", "y\n1\n"),
-            ("b2.txt", "y\n2\n"),
+            ("left/b.txt", "y\n1\n"),
+            ("right/b.txt", "y\n2\n"),
         ],
     );
     let mut gui = Gui::start("tabs", compare(&[d.join("a1.txt"), d.join("a2.txt")]));
-    gui.drop_files(&[d.join("b1.txt"), d.join("b2.txt")]);
+    gui.drop_files(&[d.join("left/b.txt"), d.join("right/b.txt")]);
     assert_eq!(gui.app.tabs.len(), 2);
     assert_eq!(gui.app.active, 1);
     gui.key(Modifiers::CTRL, Key::Tab);
@@ -5913,6 +5913,10 @@ fn tabs_switch_and_ask_before_closing_with_unsaved_changes() {
 
     gui.key(ALT, Key::ArrowDown);
     gui.key(ALT, Key::ArrowRight);
+    gui.click(tr("tab.open_tabs"));
+    let dirty = format!("b.txt · left ↔ right · {}", tr("dlg.unsaved"));
+    assert!(gui.shows(&dirty));
+    gui.click(&dirty);
     gui.key(CMD, Key::W);
     assert!(gui.shows(tr("dlg.unsaved")));
     gui.click(tr("btn.cancel"));
@@ -5920,7 +5924,7 @@ fn tabs_switch_and_ask_before_closing_with_unsaved_changes() {
     gui.key(CMD, Key::W);
     gui.click(tr("btn.discard"));
     assert_eq!(gui.app.tabs.len(), 1);
-    assert_eq!(read(&d.join("b2.txt")), "y\n2\n");
+    assert_eq!(read(&d.join("right/b.txt")), "y\n2\n");
 
     gui.key(ALT, Key::ArrowDown);
     gui.key(ALT, Key::ArrowRight);
@@ -5928,6 +5932,203 @@ fn tabs_switch_and_ask_before_closing_with_unsaved_changes() {
     gui.click(tr("btn.save"));
     assert!(gui.app.tabs.is_empty());
     assert_eq!(read(&d.join("a2.txt")), "x\n1\n");
+}
+
+#[test]
+fn overflow_tab_menu_reaches_hidden_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pairs = Vec::new();
+    for i in 0..10 {
+        let a = dir.path().join(format!("left_{i}_{}.txt", "a".repeat(100)));
+        let b = dir
+            .path()
+            .join(format!("right_{i}_{}.txt", "b".repeat(100)));
+        std::fs::write(&a, "left\n").unwrap();
+        std::fs::write(&b, "right\n").unwrap();
+        pairs.push([a, b]);
+    }
+    let mut gui = Gui::start("tab_overflow", compare(&pairs[0]));
+    for pair in &pairs[1..] {
+        gui.drop_files(pair);
+    }
+    assert_eq!(gui.app.tabs.len(), 10);
+    let first = gui.app.tabs[0].title();
+    gui.screen = egui::vec2(800.0, 480.0);
+    gui.app.cfg.ui_font.size = *crate::config::FontChoice::UI_SIZES.end();
+    gui.settle();
+    let left = gui.widget(tr("tab.scroll_left")).rect;
+    let right = gui.widget(tr("tab.scroll_right")).rect;
+    let menu = gui.widget(tr("tab.open_tabs")).rect;
+    assert!(left.right() < right.left() && right.right() <= menu.left());
+    assert!((left.center().y - right.center().y).abs() < 2.0);
+    assert!((right.center().y - menu.center().y).abs() < 3.0);
+    let visible_tab = gui.widgets.iter().find(|w| {
+        w.label.contains(" ↔ ")
+            && w.rect.left() >= left.right()
+            && w.rect.right() <= right.left()
+            && (w.rect.center().y - right.center().y).abs() < 3.0
+    });
+    assert!(
+        visible_tab.is_some(),
+        "a tab should fit between the aligned arrows"
+    );
+    let active = gui.app.active;
+    if !gui.widget(tr("tab.scroll_right")).enabled {
+        gui.click(tr("tab.scroll_left"));
+        gui.settle();
+    }
+    gui.click(tr("tab.scroll_right"));
+    assert_eq!(gui.app.active, active, "scrolling must not select a tab");
+    assert!(gui.widget(tr("tab.scroll_left")).enabled);
+    gui.click(tr("tab.scroll_left"));
+    gui.click(tr("tab.open_tabs"));
+    let entry = gui
+        .widgets
+        .iter()
+        .find(|w| named(w, &first) && w.rect.top() > 90.0)
+        .unwrap();
+    assert!(
+        entry.rect.left() >= 0.0 && entry.rect.right() <= gui.screen.x,
+        "{:?}",
+        entry.rect
+    );
+    let second_title = gui.app.tabs[1].title();
+    let second = gui
+        .widgets
+        .iter()
+        .find(|w| named(w, &second_title) && w.rect.top() > 90.0)
+        .unwrap();
+    assert!(
+        entry.rect.bottom() <= second.rect.top(),
+        "tab menu rows overlap"
+    );
+    assert!(second.rect.right() <= gui.screen.x && second.rect.bottom() <= gui.screen.y);
+    let pos = entry.rect.center();
+    gui.click_at(pos);
+    assert_eq!(gui.app.active, 0);
+
+    let last = gui.app.tabs.last().unwrap();
+    let title = last.title();
+    let last_id = last.id;
+    let tab_id = egui::Id::unique(("tab", last.id));
+    let target = egui::Id::unique(("tab_close", last.id));
+    gui.click(tr("tab.open_tabs"));
+    let last_row = gui.tab_to("the last row of Open tabs", |w| {
+        named(w, &title) && w.rect.top() > menu.bottom()
+    });
+    assert!(
+        last_row.rect.bottom() <= gui.screen.y,
+        "{:?}",
+        last_row.rect
+    );
+    gui.key(Modifiers::NONE, Key::Escape);
+    let in_strip = |gui: &Gui| {
+        let tab = gui.widget(&title).rect;
+        tab.left() >= gui.widget(tr("tab.scroll_left")).rect.right()
+            && tab.right() <= gui.widget(tr("tab.scroll_right")).rect.left()
+    };
+    assert!(!in_strip(&gui), "the last tab should start off-screen");
+    gui.ctx.memory_mut(|memory| memory.request_focus(tab_id));
+    gui.tab(false);
+    assert!(gui.ctx.memory(|memory| memory.has_focus(target)));
+    gui.frames(24);
+    assert!(in_strip(&gui), "keyboard focus should reveal the last tab");
+    assert_eq!(gui.app.active, 0);
+    let close_name = format!("{} — {title}", tr(Cmd::CloseTab.label()));
+    assert!(gui.shows(&close_name));
+
+    let start = gui.widget(&title).rect.center();
+    let edge = Pos2::new(left.right() + 5.0, start.y);
+    gui.events.push(Event::PointerMoved(start));
+    gui.frame();
+    gui.events.push(Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    gui.frame();
+    gui.events
+        .push(Event::PointerMoved(Pos2::new(edge.x, start.y + 100.0)));
+    gui.frames(3);
+    assert_eq!(
+        gui.app.tabs.last().unwrap().id,
+        last_id,
+        "dragging below the strip should leave the order alone"
+    );
+    gui.events.push(Event::PointerMoved(edge));
+    gui.frames(240);
+    gui.events.push(Event::PointerButton {
+        pos: edge,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    gui.settle();
+    assert_eq!(
+        gui.app.tabs[0].id, last_id,
+        "drag should reach the hidden first position"
+    );
+}
+
+#[test]
+fn open_tabs_distinguishes_comparisons_with_matching_relative_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pair = |project: &str| {
+        let project = root.join(project);
+        write(
+            &project,
+            &[
+                ("left/config.toml", "a = 1\n"),
+                ("right/config.toml", "a = 2\n"),
+            ],
+        );
+        [
+            project.join("left/config.toml"),
+            project.join("right/config.toml"),
+        ]
+    };
+    let first = pair("project-a/settings");
+    let second = pair("project-b/settings");
+    let mut gui = Gui::start("tab_project_labels", compare(&first));
+    gui.drop_files(&second);
+    gui.click(tr("tab.open_tabs"));
+    let label = |project: &str| {
+        format!(
+            "config.toml · {}",
+            Path::new(project).join("settings").display()
+        )
+    };
+    assert!(gui.shows(&label("project-b")));
+    gui.click(&label("project-a"));
+    assert_eq!(gui.app.active, 0);
+}
+
+#[test]
+fn shortened_tab_labels_keep_both_filename_suffixes() {
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let prefix = "shared-".repeat(12);
+        let title = format!("{prefix}before.rs ↔ {prefix}after.rs");
+        let font = FontId::proportional(18.0);
+        let label = fit_tab_text(ui, &title, &font, 220.0);
+        assert!(
+            label.contains("before.rs ↔ ") && label.ends_with("after.rs"),
+            "{label}"
+        );
+        assert!(label.contains('…'));
+        let compact = "a.rs ↔ …model.rs";
+        let width = ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(compact.into(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        });
+        let title = format!("a.rs ↔ {prefix}model.rs");
+        assert_eq!(fit_tab_text(ui, &title, &font, width + 1.0), compact);
+    });
+    output.textures_delta.clear();
 }
 
 #[test]
@@ -6140,15 +6341,48 @@ fn theme_preview_follows_window_height_until_toggled() {
 
 #[test]
 fn settings_and_theme_actions_fit_at_the_minimum_window_size() {
-    let size = egui::vec2(640.0, 400.0);
+    settings_fit(0.0, crate::ui::theme::MIN_WINDOW);
+}
+
+/// At the largest interface font the smallest window grows with the text, and the settings
+/// still fit it in every language.
+#[test]
+fn settings_fit_the_grown_minimum_window_at_the_largest_interface_font() {
+    let largest = *crate::config::FontChoice::UI_SIZES.end();
+    let px = crate::ui::system_fonts::pt_to_px(largest);
+    let size = crate::ui::theme::MIN_WINDOW * (px / crate::ui::system_fonts::CLASSIC_PX);
+    // The inside of the smallest window at that size is no bigger than a 1280 × 720 screen.
+    assert!(size.x <= 1280.0 && size.y <= 720.0, "{size:?}");
+    settings_fit(largest, size);
+    // On such a screen, the smallest window leaves room for its title bar and the panels.
+    let screen = egui::vec2(1280.0, 720.0);
+    let kept = crate::ui::theme::min_window_on(Some(screen));
+    assert!(kept.x < screen.x && kept.y < screen.y - 64.0, "{kept:?}");
+    assert!(kept.x >= crate::ui::theme::MIN_WINDOW.x, "{kept:?}");
+    assert_eq!(crate::ui::theme::min_window_on(None), size);
+}
+
+/// The Options dialog and the theme editor fit a window of `size` in every language, with the
+/// interface font `ui_pt` points (0 = the desktop's).
+fn settings_fit(ui_pt: f32, size: egui::Vec2) {
     let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(1.0);
     for language in i18n::languages().iter().map(|l| l.code.clone()) {
         let cfg = Config {
             language: language.clone(),
+            ui_font: crate::config::FontChoice {
+                family: String::new(),
+                size: ui_pt,
+            },
             ..config()
         };
         let mut gui = Gui::with_config("settings_minimum", cfg, None);
         gui.screen = size;
+        gui.settle();
+        assert!(
+            (crate::ui::theme::min_window() - size).length() < 1.0,
+            "{:?}",
+            crate::ui::theme::min_window()
+        );
         for tab in OptTab::ALL
             .map(|(tab, _, _)| tab)
             .into_iter()
@@ -6160,13 +6394,16 @@ fn settings_and_theme_actions_fit_at_the_minimum_window_size() {
                 .into_iter()
                 .max_by(|a, b| a.area().total_cmp(&b.area()))
                 .expect("settings dialog");
-            assert!(viewport.contains_rect(dialog), "{language}: {dialog:?}");
+            assert!(
+                viewport.contains_rect(dialog),
+                "{language} {ui_pt} pt {tab:?}: {dialog:?}"
+            );
             for label in [tr("btn.ok"), tr("btn.cancel")] {
                 assert!(
                     gui.widgets
                         .iter()
                         .any(|w| named(w, label) && viewport.contains_rect(w.rect)),
-                    "{language}: {label}"
+                    "{language} {ui_pt} pt: {label}"
                 );
             }
             if tab == OptTab::Theme {
@@ -9041,16 +9278,45 @@ fn check_boxes_report_their_state() {
         "check boxes without a state: {unknown:?}"
     );
     // The accessibility tree lists them in no set order, and those low in the dialog may be
-    // scrolled out of sight: click the top one of the options' column.
+    // scrolled out of sight: scroll the options' column until one is above the buttons' row,
+    // then click the top one in sight.
     let column = boxes
         .iter()
         .map(|w| w.rect.left())
         .fold(f32::INFINITY, f32::min);
-    let first = boxes
-        .iter()
-        .filter(|w| w.rect.left() == column)
-        .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
-        .unwrap();
+    let footer = gui.widget(tr("btn.ok")).rect.top();
+    let in_sight = |gui: &Gui| {
+        gui.controls
+            .iter()
+            .filter(|w| {
+                w.role == accesskit::Role::CheckBox
+                    && w.rect.left() == column
+                    && w.rect.top() > 0.0
+                    && w.rect.bottom() < footer
+            })
+            .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+            .cloned()
+    };
+    let mut first = in_sight(&gui);
+    for _ in 0..6 {
+        if first.is_some() {
+            break;
+        }
+        gui.events.push(Event::PointerMoved(egui::pos2(
+            column + 40.0,
+            footer - 60.0,
+        )));
+        gui.events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -80.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        gui.frames(12);
+        first = in_sight(&gui);
+    }
+    let first = first.unwrap_or_else(|| panic!("no check box in sight: {}", gui.describe()));
     gui.click_at(first.rect.center());
     gui.frames(2);
     let now = gui
@@ -9112,6 +9378,60 @@ fn accessibility_looks_fit_large_text_and_short_windows() {
         }
     }
     assert!(found.is_empty(), "crowded controls: {found:#?}");
+}
+
+#[test]
+fn comparison_controls_fit_with_large_fonts() {
+    let dir = tempfile::tempdir().unwrap();
+    let text_paths = [dir.path().join("a.txt"), dir.path().join("b.txt")];
+    std::fs::write(&text_paths[0], "first\nsecond\n").unwrap();
+    std::fs::write(&text_paths[1], "first\nchanged\n").unwrap();
+    let binary_paths = [dir.path().join("a.bin"), dir.path().join("b.bin")];
+    std::fs::write(&binary_paths[0], [0_u8; 32]).unwrap();
+    std::fs::write(&binary_paths[1], [1_u8; 32]).unwrap();
+    let mut found = Vec::new();
+    for (name, paths) in [("text", &text_paths), ("binary", &binary_paths)] {
+        let mut cfg = config();
+        cfg.ui_font.size = *crate::config::FontChoice::UI_SIZES.end();
+        cfg.code_font.size = 20.0;
+        let mut gui = Gui::with_config("large_fonts_layout", cfg, compare(paths));
+        for size in [egui::vec2(1280.0, 820.0), egui::vec2(800.0, 480.0)] {
+            gui.screen = size;
+            gui.frames(4);
+            crowded_controls(&gui, &format!("{name} {size:?}"), &mut found);
+        }
+    }
+    assert!(found.is_empty(), "crowded controls: {found:#?}");
+}
+
+#[test]
+fn binary_large_font_scrolls_to_and_selects_text_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [dir.path().join("a.bin"), dir.path().join("b.bin")];
+    std::fs::write(&paths[0], [0_u8; 32]).unwrap();
+    std::fs::write(&paths[1], [1_u8; 32]).unwrap();
+    let mut cfg = config();
+    cfg.code_font.size = 20.0;
+    let mut gui = Gui::with_config("binary_large_font_scroll", cfg, compare(&paths));
+    let body = gui.widget(tr("help.binary_compare")).rect;
+    // The shared horizontal bar sits immediately beneath the comparison body.
+    gui.click_at(Pos2::new(body.right() - 2.0, body.bottom() + 7.0));
+    let font = egui::FontId::monospace(gui.app.cfg.code_px());
+    let (char_w, row_h) = gui
+        .ctx
+        .fonts_mut(|f| (f.glyph_width(&font, '0'), f.row_height(&font) + 2.0));
+    gui.click_at(Pos2::new(
+        body.right() - 8.0 - char_w / 2.0,
+        body.top() + row_h / 2.0,
+    ));
+    let Content::Binary(view) = gui.app.tabs[gui.app.active].content.view() else {
+        panic!("binary compare expected");
+    };
+    assert_eq!(view.pane, Some(1));
+    assert!(
+        view.ascii,
+        "the text column should be clickable after scrolling"
+    );
 }
 
 #[test]
@@ -10595,4 +10915,24 @@ fn zoom_while_options_are_open_is_kept() {
     assert_eq!(draft(&gui), 0.0);
     gui.click(tr("btn.ok"));
     assert_eq!(gui.app.cfg.code_font.size, 0.0);
+}
+
+#[test]
+fn code_font_size_is_previewed_and_cancelled_or_applied() {
+    let mut gui = Gui::start("code_font_preview", None);
+    let original = gui.app.cfg.code_font.clone();
+    gui.app.open_options(OptTab::General);
+    gui.app.options_dlg.as_mut().unwrap().cfg.code_font.size = 30.0;
+    gui.settle();
+    assert_eq!(gui.app.content_config().code_font.size, 30.0);
+    assert_eq!(gui.app.cfg.code_font, original);
+    gui.click(tr("btn.cancel"));
+    assert_eq!(gui.app.content_config().code_font, original);
+
+    gui.app.open_options(OptTab::General);
+    gui.app.options_dlg.as_mut().unwrap().cfg.code_font.size = 30.0;
+    gui.settle();
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.content_config().code_font.size, 30.0);
+    assert_eq!(gui.app.cfg.code_font.size, 30.0);
 }

@@ -168,6 +168,8 @@ pub struct BinaryView {
     pub cur: Option<usize>,
     pub cursor: Option<usize>,
     scroll: f32,
+    /// Shared horizontal offset keeps corresponding byte columns aligned.
+    hscroll: f32,
     /// An offset of the side with the cursor to bring into view.
     scroll_to: Option<usize>,
     undo: Vec<Step>,
@@ -277,6 +279,7 @@ impl BinaryView {
             cur: None,
             cursor: None,
             scroll: 0.0,
+            hscroll: 0.0,
             scroll_to: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1402,10 +1405,13 @@ impl BinaryView {
         let right = avail.right() - vbar_w - loc_w;
         let pane_w = (right - left) / n as f32;
         let top = avail.top() + header_h;
-        let bottom = avail.bottom();
         let font = FontId::monospace(cfg.code_px());
         let row_h = ui.fonts_mut(|f| f.row_height(&font)) + 2.0;
         let char_w = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+        let content_w = 8.0 + (11.0 + 4.0 * bpl as f32) * char_w;
+        let overflow = (content_w - pane_w).max(0.0);
+        self.hscroll = self.hscroll.clamp(0.0, overflow);
+        let bottom = avail.bottom() - if overflow > 0.0 { 14.0 } else { 0.0 };
         let visible = (bottom - top) / row_h;
         self.page_rows = (visible.floor() as usize).saturating_sub(1).max(1);
         let max_len = self.data.iter().map(|d| d.len()).max().unwrap_or(0);
@@ -1490,13 +1496,28 @@ impl BinaryView {
         });
         if ui.rect_contains_pointer(body) {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y) / row_h;
+            self.hscroll =
+                (self.hscroll - ui.input(|i| i.smooth_scroll_delta.x)).clamp(0.0, overflow);
         }
         if let Some(off) = self.scroll_to.take() {
             let side = self.scroll_side.take().unwrap_or_else(|| self.side_of(off));
-            let l = (self.position_of(side, off) / bpl) as f32;
+            let position = self.position_of(side, off);
+            let l = (position / bpl) as f32;
             if l < self.scroll || l > self.scroll + visible - 2.0 {
                 self.scroll = l - (visible / 3.0).floor();
             }
+            let col = if self.ascii {
+                11 + 3 * bpl + position % bpl
+            } else {
+                10 + 3 * (position % bpl)
+            };
+            let x = 4.0 + col as f32 * char_w;
+            if x < self.hscroll {
+                self.hscroll = x;
+            } else if x + 2.0 * char_w > self.hscroll + pane_w {
+                self.hscroll = x + 2.0 * char_w - pane_w;
+            }
+            self.hscroll = self.hscroll.clamp(0.0, overflow);
         }
         let max_scroll = (total as f32 - visible + 1.0).max(0.0);
         self.scroll = self.scroll.clamp(0.0, max_scroll);
@@ -1511,7 +1532,7 @@ impl BinaryView {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let line = (self.scroll + (pos.y - top) / row_h).floor() as usize;
                 let p = (((pos.x - left) / pane_w).floor() as usize).min(n - 1);
-                let col = (pos.x - (left + p as f32 * pane_w) - 4.0) / char_w;
+                let col = (pos.x - (left + p as f32 * pane_w) - 4.0 + self.hscroll) / char_w;
                 let hit = if (hex_col..text_col - 1.0).contains(&col) {
                     Some((((col - hex_col) / 3.0) as usize, false))
                 } else if (text_col..text_col + bpl as f32).contains(&col) {
@@ -1599,7 +1620,7 @@ impl BinaryView {
                     job.append(t, 0.0, s.format.clone());
                 }
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
-                painter.galley(pos2(x0 + 4.0, y + 1.0), galley, c.text);
+                painter.galley(pos2(x0 + 4.0 - self.hscroll, y + 1.0), galley, c.text);
             }
             if let (Some(off), Some(pos), true) = (self.cursor, cursor_at, self.pane == Some(p)) {
                 let line = pos / bpl;
@@ -1614,7 +1635,7 @@ impl BinaryView {
                     };
                     let y = top + (line as f32 - self.scroll) * row_h;
                     let r = Rect::from_min_size(
-                        pos2(x0 + 4.0 + col * char_w, y + 1.0),
+                        pos2(x0 + 4.0 + col * char_w - self.hscroll, y + 1.0),
                         vec2(width * char_w, row_h - 2.0),
                     );
                     painter.rect_stroke(
@@ -1671,6 +1692,16 @@ impl BinaryView {
             total + 1,
             visible,
         );
+        if overflow > 0.0 {
+            widgets::hscrollbar(
+                ui,
+                self.id.with("hbar"),
+                Rect::from_min_max(pos2(left, bottom), pos2(right, avail.bottom())),
+                &mut self.hscroll,
+                content_w,
+                pane_w,
+            );
+        }
         ui.allocate_rect(avail, Sense::hover());
         self.goto_dialog(ui, max_len);
     }

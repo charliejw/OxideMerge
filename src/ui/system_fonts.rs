@@ -60,9 +60,236 @@ pub fn code() -> &'static SystemFont {
     &detected().1
 }
 
+/// A value read once and read again when it may have changed, borrowed for as long as the
+/// program runs: each value stored is leaked, as values change rarely (the desktop's fonts, the
+/// fonts installed).
+struct Latest<T: 'static> {
+    now: std::sync::atomic::AtomicPtr<T>,
+    first: OnceLock<&'static T>,
+}
+
+impl<T: 'static> Latest<T> {
+    const fn new() -> Self {
+        Latest {
+            now: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
+            first: OnceLock::new(),
+        }
+    }
+
+    /// The value last stored, `None` before the first.
+    fn peek(&self) -> Option<&'static T> {
+        let now = self.now.load(std::sync::atomic::Ordering::Acquire);
+        // SAFETY: every pointer stored is from `Box::leak`, so valid and never freed.
+        (!now.is_null()).then(|| unsafe { &*now })
+    }
+
+    /// The value last stored, or the first read by `init`, which other callers wait for.
+    fn get(&self, init: impl FnOnce() -> T) -> &'static T {
+        use std::sync::atomic::Ordering;
+        if let Some(now) = self.peek() {
+            return now;
+        }
+        let first = *self.first.get_or_init(|| Box::leak(Box::new(init())));
+        let _ = self.now.compare_exchange(
+            std::ptr::null_mut(),
+            std::ptr::from_ref(first).cast_mut(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        self.peek().unwrap_or(first)
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    fn set(&self, value: T) {
+        self.now.store(
+            Box::leak(Box::new(value)),
+            std::sync::atomic::Ordering::Release,
+        );
+    }
+}
+
+/// The fonts last detected.
+static CURRENT: Latest<(SystemFont, SystemFont)> = Latest::new();
+
 fn detected() -> &'static (SystemFont, SystemFont) {
-    static FONTS: OnceLock<(SystemFont, SystemFont)> = OnceLock::new();
-    FONTS.get_or_init(detect)
+    CURRENT.get(detect)
+}
+
+/// Detects the desktop's fonts again; whether they changed since last time.
+#[cfg_attr(test, allow(dead_code))]
+fn refresh() -> bool {
+    let now = detect();
+    if *detected() == now {
+        return false;
+    }
+    CURRENT.set(now);
+    true
+}
+
+/// How many times the installed fonts have been read again since the program started: fonts
+/// loaded before a change are loaded again after it.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// See [`GENERATION`].
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Reads the installed fonts again, after fonts were installed or removed.
+#[cfg_attr(test, allow(dead_code))]
+fn reload_fonts() {
+    DB.set(load_database());
+    FAMILIES.set(list_families(database()));
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+/// Follows changes to the desktop's fonts, and to the fonts installed, while the program runs:
+/// another thread looks every few seconds at when the files that hold them last changed, reads
+/// them again only then, and repaints `ctx` when they changed, so that the fonts and sizes
+/// that follow the desktop follow it. Tests keep theirs.
+pub fn watch(ctx: egui::Context) {
+    if cfg!(test) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("desktop fonts".into())
+        .spawn(move || {
+            let mut fonts = stamp(&font_folders(), None);
+            let mut settings = stamp(&settings_files(), Some(1));
+            let mut tick = 0_u64;
+            loop {
+                tick = tick.wrapping_add(1);
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let fonts_now = stamp(&font_folders(), None);
+                let installed = fonts_now != fonts;
+                if installed {
+                    fonts = fonts_now;
+                    reload_fonts();
+                }
+                let settings_now = stamp(&settings_files(), Some(1));
+                // Where nothing on disk tells (Windows keeps it in memory, and some Linux
+                // desktops elsewhere), and every few minutes anyway, the fonts are read again.
+                let due = ALWAYS_DETECT || tick.is_multiple_of(60);
+                if installed || due || settings_now != settings {
+                    settings = settings_now;
+                    if refresh() || installed {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        })
+        .ok();
+}
+
+/// Whether the desktop's fonts are read again at every look, as no file says they changed.
+const ALWAYS_DETECT: bool = cfg!(windows);
+
+/// Modification times of the paths and their entries, including files in nested folders.
+/// Keeping each timestamp separately detects changes even when another entry is newer.
+#[cfg_attr(test, allow(dead_code))]
+fn stamp(
+    paths: &[std::path::PathBuf],
+    depth: Option<u32>,
+) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    fn collect(
+        path: &std::path::Path,
+        depth: Option<u32>,
+        stamps: &mut Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+        visited: &mut std::collections::HashSet<std::path::PathBuf>,
+    ) {
+        let meta = std::fs::metadata(path).ok();
+        stamps.push((
+            path.to_path_buf(),
+            meta.as_ref().and_then(|m| m.modified().ok()),
+        ));
+        if depth != Some(0) && meta.is_some_and(|m| m.is_dir()) {
+            // Following directory symlinks is useful for installed fonts, but cycles must stop.
+            let Ok(canonical) = path.canonicalize() else {
+                return;
+            };
+            if !visited.insert(canonical.clone()) {
+                return;
+            }
+            if let Ok(entries) = std::fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    collect(&entry.path(), depth.map(|d| d - 1), stamps, visited);
+                }
+            }
+            visited.remove(&canonical);
+        }
+    }
+    let mut stamps = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    for path in paths {
+        collect(path, depth, &mut stamps, &mut visited);
+    }
+    stamps.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    stamps
+}
+
+fn home() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+}
+
+/// `$name` when set to an absolute path, else `fallback` under the home folder.
+fn xdg(name: &str, fallback: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os(name)
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .or_else(|| home().map(|h| h.join(fallback)))
+}
+
+/// The folders fonts are installed in.
+#[cfg_attr(test, allow(dead_code))]
+fn font_folders() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut dirs = Vec::new();
+    if cfg!(target_os = "macos") {
+        dirs.extend(home().map(|h| h.join("Library/Fonts")));
+        dirs.push(PathBuf::from("/Library/Fonts"));
+    } else if cfg!(windows) {
+        dirs.extend(std::env::var_os("WINDIR").map(|w| PathBuf::from(w).join("Fonts")));
+        dirs.extend(std::env::var_os("LOCALAPPDATA").map(|l| {
+            PathBuf::from(l)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Fonts")
+        }));
+    } else {
+        dirs.extend(xdg("XDG_DATA_HOME", ".local/share").map(|d| d.join("fonts")));
+        dirs.extend(home().map(|h| h.join(".fonts")));
+        dirs.push(PathBuf::from("/usr/share/fonts"));
+        dirs.push(PathBuf::from("/usr/local/share/fonts"));
+    }
+    dirs
+}
+
+/// The files the desktop keeps its fonts in: Plasma's settings, GNOME's (in dconf) and
+/// fontconfig's. None on macOS, whose fonts don't change, and Windows, which keeps them in
+/// memory.
+#[cfg_attr(test, allow(dead_code))]
+fn settings_files() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if cfg!(any(target_os = "macos", windows)) {
+        return Vec::new();
+    }
+    let mut files = Vec::new();
+    if let Some(config) = xdg("XDG_CONFIG_HOME", ".config") {
+        for name in [
+            "kdeglobals",
+            "dconf/user",
+            "fontconfig/fonts.conf",
+            "fontconfig/conf.d",
+        ] {
+            files.push(config.join(name));
+        }
+    }
+    for name in ["fonts.conf", "local.conf", "conf.d"] {
+        files.push(PathBuf::from("/etc/fonts").join(name));
+    }
+    files
 }
 
 /// Tests keep the fonts and sizes of before, whatever desktop runs them.
@@ -157,11 +384,7 @@ fn detect() -> (SystemFont, SystemFont) {
 
 #[cfg(all(not(test), not(target_os = "macos"), not(windows)))]
 fn kdeglobals() -> Option<String> {
-    let dir = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|d| d.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))?;
-    std::fs::read_to_string(dir.join("kdeglobals")).ok()
+    std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config")?.join("kdeglobals")).ok()
 }
 
 /// The interface and fixed fonts of KDE Plasma's `kdeglobals`, or Plasma's defaults.
@@ -209,12 +432,19 @@ fn gsettings(schema: &str, key: &str) -> Option<SystemFont> {
         .args(["get", schema, key])
         .output()
         .ok()?;
-    pango_font(String::from_utf8_lossy(&out.stdout).trim())
+    let mut font = pango_font(String::from_utf8_lossy(&out.stdout).trim(), has_family)?;
+    // Pango's names ignore case, the font database's don't.
+    if let Some(name) = installed_name(&font.family) {
+        font = SystemFont::named(&name, font.size);
+    }
+    Some(font)
 }
 
 /// A font as GNOME stores it: "'Cantarell 11'", the family and then the size in points.
+/// Style words after the family are dropped only while the name with them is not a family
+/// `installed` knows: "Fira Sans Condensed" is a family of its own.
 #[cfg_attr(any(test, target_os = "macos", windows), allow(dead_code))]
-fn pango_font(value: &str) -> Option<SystemFont> {
+fn pango_font(value: &str, installed: impl Fn(&str) -> bool) -> Option<SystemFont> {
     let value = value.trim().trim_matches(|c| c == '\'' || c == '"').trim();
     let (family, size) = value.rsplit_once(' ')?;
     let size: f32 = size.parse().ok().filter(|s: &f32| *s > 0.0)?;
@@ -246,7 +476,7 @@ fn pango_font(value: &str) -> Option<SystemFont> {
         "Small-Caps",
     ];
     while let Some((rest, last)) = family.rsplit_once(' ') {
-        if !STYLES.iter().any(|s| s.eq_ignore_ascii_case(last)) {
+        if installed(family) || !STYLES.iter().any(|s| s.eq_ignore_ascii_case(last)) {
             break;
         }
         family = rest.trim_end();
@@ -264,30 +494,61 @@ fn fc_family(pattern: &str) -> Option<String> {
     (!family.is_empty()).then_some(family)
 }
 
-/// The fonts installed, in the system and the user's font folders, read once.
+/// The fonts installed, in the system and the user's font folders: read once, and again by
+/// [`watch`] when fonts are installed or removed.
+static DB: Latest<fontdb::Database> = Latest::new();
+
 fn database() -> &'static fontdb::Database {
-    static DB: OnceLock<fontdb::Database> = OnceLock::new();
-    DB.get_or_init(|| {
-        let mut db = fontdb::Database::new();
-        db.load_system_fonts();
-        db
-    })
+    DB.get(load_database)
 }
 
-/// Starts reading the installed fonts on another thread, for the first font lookup not to wait.
+fn load_database() -> fontdb::Database {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    db
+}
+
+/// Starts reading the installed fonts on another thread, for the first font lookup not to wait;
+/// only once, however often called.
 pub fn warm() {
-    std::thread::spawn(|| {
-        database();
-        families();
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            database();
+            families();
+        });
     });
 }
 
+/// [`families`] once they have been read, without waiting for them: `None` while [`warm`]
+/// still reads them, which this starts if it hasn't.
+pub fn families_if_ready() -> Option<&'static [Family]> {
+    let ready = FAMILIES.peek().map(Vec::as_slice);
+    if ready.is_none() {
+        warm();
+    }
+    ready
+}
+
+/// Whether `family` is installed, whatever the case of its letters.
 #[cfg_attr(test, allow(dead_code))]
 fn has_family(family: &str) -> bool {
-    database()
-        .faces()
-        .any(|f| f.families.iter().any(|(n, _)| n == family))
+    installed_name(family).is_some()
 }
+
+/// The name of the installed family `family`, as the font database spells it: names are told
+/// apart without their case, as Pango and fontconfig do.
+#[cfg_attr(test, allow(dead_code))]
+fn installed_name(family: &str) -> Option<String> {
+    database().faces().find_map(|f| {
+        f.families
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(family))
+            .map(|(n, _)| n.clone())
+    })
+}
+
+static FAMILIES: Latest<Vec<Family>> = Latest::new();
 
 /// An installed font family.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,25 +560,26 @@ pub struct Family {
 
 /// The font families installed, by name, without the hidden ones (named with a leading dot).
 pub fn families() -> &'static [Family] {
-    static FAMILIES: OnceLock<Vec<Family>> = OnceLock::new();
-    FAMILIES.get_or_init(|| {
-        let mut by_name = std::collections::BTreeMap::<String, bool>::new();
-        for face in database().faces() {
-            let Some((name, _)) = face.families.first() else {
-                continue;
-            };
-            if name.is_empty() || name.starts_with('.') {
-                continue;
-            }
-            *by_name.entry(name.clone()).or_default() |= face.monospaced;
+    FAMILIES.get(|| list_families(database()))
+}
+
+fn list_families(db: &fontdb::Database) -> Vec<Family> {
+    let mut by_name = std::collections::BTreeMap::<String, bool>::new();
+    for face in db.faces() {
+        let Some((name, _)) = face.families.first() else {
+            continue;
+        };
+        if name.is_empty() || name.starts_with('.') {
+            continue;
         }
-        let mut list: Vec<Family> = by_name
-            .into_iter()
-            .map(|(name, mono)| Family { name, mono })
-            .collect();
-        list.sort_by_cached_key(|f| f.name.to_lowercase());
-        list
-    })
+        *by_name.entry(name.clone()).or_default() |= face.monospaced;
+    }
+    let mut list: Vec<Family> = by_name
+        .into_iter()
+        .map(|(name, mono)| Family { name, mono })
+        .collect();
+    list.sort_by_cached_key(|f| f.name.to_lowercase());
+    list
 }
 
 /// A face read from a font file.
@@ -377,18 +639,25 @@ mod tests {
 
     #[test]
     fn gnome_fonts_name_the_family_then_the_size() {
-        let f = pango_font("'Cantarell 11'").unwrap();
+        let none = |_: &str| false;
+        let f = pango_font("'Cantarell 11'", none).unwrap();
         assert_eq!((f.family.as_str(), f.size), ("Cantarell", 11.0));
-        let f = pango_font("'Source Code Pro 10.5'").unwrap();
+        let f = pango_font("'Source Code Pro 10.5'", none).unwrap();
         assert_eq!((f.family.as_str(), f.size), ("Source Code Pro", 10.5));
-        let f = pango_font("'Noto Sans Bold Italic 10'").unwrap();
+        let f = pango_font("'Noto Sans Bold Italic 10'", none).unwrap();
         assert_eq!((f.family.as_str(), f.size), ("Noto Sans", 10.0));
-        let f = pango_font("'Ubuntu Medium 11'").unwrap();
+        let f = pango_font("'Ubuntu Medium 11'", none).unwrap();
         assert_eq!(f.family, "Ubuntu");
         // A family whose own name ends in a style word keeps its first word.
-        assert_eq!(pango_font("'Bold 9'").unwrap().family, "Bold");
-        assert!(pango_font("''").is_none());
-        assert!(pango_font("'Cantarell'").is_none());
+        assert_eq!(pango_font("'Bold 9'", none).unwrap().family, "Bold");
+        // An installed family keeps the style words of its own name.
+        let fira = |f: &str| f == "Fira Sans Condensed";
+        let f = pango_font("'Fira Sans Condensed 10'", fira).unwrap();
+        assert_eq!(f.family, "Fira Sans Condensed");
+        let f = pango_font("'Fira Sans Condensed Bold 10'", fira).unwrap();
+        assert_eq!(f.family, "Fira Sans Condensed");
+        assert!(pango_font("''", none).is_none());
+        assert!(pango_font("'Cantarell'", none).is_none());
     }
 
     #[test]
@@ -416,5 +685,37 @@ mod tests {
         }
         assert!(face("", 400).is_none());
         assert!(face("No Such Family Anywhere", 400).is_none());
+    }
+
+    #[test]
+    fn the_family_list_is_ready_once_read() {
+        families();
+        assert_eq!(
+            families_if_ready().map(<[Family]>::len),
+            Some(families().len())
+        );
+    }
+
+    #[test]
+    fn stamp_detects_an_in_place_font_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("vendor/family/styles");
+        std::fs::create_dir_all(&nested).unwrap();
+        let font = nested.join("font.ttf");
+        std::fs::write(&font, b"font").unwrap();
+        let paths = vec![dir.path().to_path_buf()];
+        let before = stamp(&paths, None);
+        let file = std::fs::OpenOptions::new().write(true).open(&font).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            .unwrap();
+        assert_ne!(before, stamp(&paths, None));
+    }
+
+    #[test]
+    fn the_fonts_detected_stay_until_they_change() {
+        let first = std::ptr::from_ref(detected());
+        // The test detection never changes, so the same fonts stay in use.
+        assert!(!refresh());
+        assert_eq!(std::ptr::from_ref(detected()), first);
     }
 }

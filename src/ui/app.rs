@@ -32,7 +32,7 @@ use crate::ui::theme_import;
 use crate::ui::web_view::WebView;
 use crate::ui::widgets::{self, pal, Icon, Outcome};
 use crate::ui::{about, fonts, help, theme};
-use egui::{vec2, Align, Align2, CornerRadius, FontId, Key, Layout, Margin, Sense, Stroke};
+use egui::{vec2, Align, Align2, FontId, Key, Layout, Margin, Sense, Stroke};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Default)]
@@ -633,15 +633,17 @@ impl OptTab {
 /// brackets and an arrow.
 const FONT_PREVIEW: &str = "The quick brown fox  0O 1lI {}[] =>";
 
-/// The interface and code fonts of Options, each with its family, size and a reset, and a
-/// sample of the code font.
+/// The interface and code fonts of Options, under a heading: each with what it is used for, its
+/// family, size and a reset, and a sample of the code font in a box like the code views.
 fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
     use crate::config::FontChoice;
     use crate::ui::system_fonts;
-    for (id, key, choice, system, mono, range) in [
+    ui.label(egui::RichText::new(tr("opt.fonts")).strong());
+    for (id, key, desc, choice, system, mono, range) in [
         (
             "ui_font",
             "opt.ui_font",
+            "opt.ui_font_desc",
             &mut c.ui_font,
             system_fonts::ui(),
             false,
@@ -650,39 +652,66 @@ fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
         (
             "code_font",
             "opt.code_font",
+            "opt.code_font_desc",
             &mut c.code_font,
             system_fonts::code(),
             true,
             FontChoice::SIZES,
         ),
     ] {
-        ui.label(tr(key));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(key));
+            ui.label(
+                egui::RichText::new(tr(desc))
+                    .size(theme::size::caption())
+                    .color(pal(ui).text_dim),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
             // Room for the size and the reset beside the family, in narrow windows too.
             let size_width = font_size_width(ui, system);
             let button = 30.0 + 2.0 * ui.spacing().button_padding.x.min(4.0) + 6.0;
-            let width =
-                (ui.available_width() - size_width - 3.0 * button - 24.0).clamp(90.0, 180.0);
+            let width = (ui.available_width() - size_width - button - 16.0).clamp(90.0, 180.0);
             font_family_pick(ui, id, choice, system, mono, width);
-            ui.add_space(6.0);
-            ui.scope(|ui| font_size_field(ui, id, choice, system, &range, size_width));
-            ui.add_space(4.0);
-            let reset = ui
-                .add_enabled_ui(*choice != crate::config::FontChoice::default(), |ui| {
-                    widgets::ghost_icon_button(ui, Icon::Undo, "")
-                })
-                .inner
-                .on_hover_text(tr("opt.font_reset"));
-            if reset.clicked() {
-                *choice = crate::config::FontChoice::default();
-            }
+            ui.horizontal(|ui| {
+                ui.scope(|ui| font_size_field(ui, id, choice, system, &range, size_width));
+                let reset = ui
+                    .add_enabled_ui(*choice != crate::config::FontChoice::default(), |ui| {
+                        widgets::ghost_icon_button(ui, Icon::Undo, "")
+                    })
+                    .inner
+                    .on_hover_text(tr("opt.font_reset"));
+                if reset.clicked() {
+                    *choice = crate::config::FontChoice::default();
+                }
+            });
         });
+        ui.add_space(theme::space::SM as f32);
     }
-    ui.label(
-        egui::RichText::new(FONT_PREVIEW)
-            .font(egui::FontId::monospace(c.code_px()))
-            .color(theme::palette(ui.visuals().dark_mode).text_dim),
-    );
+    let p = pal(ui);
+    egui::Frame::new()
+        .fill(theme::colors(ui.visuals().dark_mode).text_bg)
+        .stroke(egui::Stroke::new(1.0_f32, p.border))
+        .corner_radius(theme::radius::MD)
+        .inner_margin(egui::Margin::symmetric(
+            theme::space::CONTROL,
+            theme::space::SM,
+        ))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::ScrollArea::horizontal()
+                .id_salt("font_preview")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(FONT_PREVIEW)
+                            .font(egui::FontId::monospace(c.code_px()))
+                            .color(p.text),
+                    );
+                });
+        })
+        .response
+        .on_hover_text(tr("opt.font_preview_tip"));
 }
 
 /// The family of a font in Options: the desktop's first, then the installed ones, those that
@@ -709,27 +738,63 @@ fn font_family_pick(
     let height = ui.spacing().interact_size.y;
     ui.allocate_ui(egui::vec2(width, height), |ui| {
         egui::ComboBox::from_id_salt(id)
-            .selected_text(selected)
+            .selected_text(&selected)
             .width(width)
             .truncate()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut choice.family, String::new(), system_name);
+                let search_id = egui::Id::unique((id, "font_search"));
+                let mut search = ui
+                    .data(|d| d.get_temp::<String>(search_id))
+                    .unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut search)
+                        .hint_text(tr("folder.search_hint"))
+                        .desired_width(width),
+                );
+                let query = search.trim().to_lowercase();
+                if ui
+                    .selectable_value(&mut choice.family, String::new(), system_name)
+                    .clicked()
+                {
+                    search.clear();
+                    ui.close();
+                }
                 ui.separator();
-                let families = crate::ui::system_fonts::families();
-                let first = families.iter().filter(|f| !mono || f.mono);
-                let rest = families.iter().filter(|f| mono && !f.mono);
+                // The installed fonts may still be being read: the list waits for them, not
+                // the window.
+                let Some(families) = crate::ui::system_fonts::families_if_ready() else {
+                    ui.add_enabled(false, egui::Label::new(tr("opt.font_loading")));
+                    ui.data_mut(|d| d.insert_temp(search_id, search));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
+                    return;
+                };
+                let matches = |f: &&crate::ui::system_fonts::Family| {
+                    query.is_empty() || f.name.to_lowercase().contains(&query)
+                };
+                let first = families.iter().filter(|f| !mono || f.mono).filter(matches);
+                let rest = families.iter().filter(|f| mono && !f.mono).filter(matches);
+                let mut found = false;
                 for f in first.chain(rest) {
+                    found = true;
                     // A name is copied only once picked: the list may hold thousands.
                     if ui
                         .selectable_label(choice.family == f.name, &f.name)
                         .clicked()
                     {
                         choice.family.clone_from(&f.name);
+                        search.clear();
+                        ui.close();
                     }
                 }
+                if !found {
+                    ui.label(tr("palette.no_results"));
+                }
+                ui.data_mut(|d| d.insert_temp(search_id, search));
             })
             .response
-            .on_hover_text(tr("opt.font_family_tip"));
+            .on_hover_text(format!("{}\n{}", tr("opt.font_family_tip"), selected));
     });
 }
 
@@ -742,12 +807,13 @@ fn points(n: f64) -> String {
     }
 }
 
-/// Width of the size picker of Options: room for its longest entry, "System (13 pt)".
+/// Width of the size picker of Options: room for what it shows when it follows the desktop,
+/// "13 pt · System", the longest of its values.
 fn font_size_width(ui: &egui::Ui, system: &crate::ui::system_fonts::SystemFont) -> f32 {
     let text = format!(
-        "{} ({} pt)",
-        tr("opt.font_size_system"),
-        points(f64::from(system.size))
+        "{} pt · {}",
+        points(f64::from(system.size)),
+        tr("opt.font_size_system")
     );
     let font = egui::TextStyle::Button.resolve(ui.style());
     let text_width = ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x);
@@ -756,7 +822,7 @@ fn font_size_width(ui: &egui::Ui, system: &crate::ui::system_fonts::SystemFont) 
 }
 
 /// The size of a font in Options: a list of common sizes in points, headed by the desktop's
-/// ("System (13 pt)", shown until a size is chosen), between buttons a point smaller and larger.
+/// ("13 pt · System", shown until a size is chosen).
 fn font_size_field(
     ui: &mut egui::Ui,
     id: &str,
@@ -767,27 +833,29 @@ fn font_size_field(
 ) {
     use crate::config::FontChoice;
     let system_name = format!(
-        "{} ({} pt)",
-        tr("opt.font_size_system"),
-        points(f64::from(system.size))
+        "{} pt · {}",
+        points(f64::from(system.size)),
+        tr("opt.font_size_system")
     );
     let size_name = |size: f32| format!("{} pt", points(f64::from(size)));
-    ui.spacing_mut().item_spacing.x = 2.0;
-    let smaller = tr("opt.font_smaller");
-    if widgets::icon_button_enabled(
-        ui,
-        choice.can_step(system, -1.0, range),
-        Icon::Minus,
-        smaller,
-    )
-    .clicked()
-    {
-        choice.step(system, -1.0, range);
-    }
-    let selected = if choice.size > 0.0 {
-        size_name(choice.size)
-    } else {
-        system_name.clone()
+    // The size first, the word saying it follows the desktop after it, dimmed.
+    let selected = {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            &size_name(choice.size_in(system, range)),
+            0.0,
+            // Drawn in the combo box's own color, which follows the pointer.
+            egui::TextFormat::simple(font.clone(), egui::Color32::PLACEHOLDER),
+        );
+        if choice.size <= 0.0 {
+            job.append(
+                &format!("· {}", tr("opt.font_size_system")),
+                4.0,
+                egui::TextFormat::simple(font, pal(ui).text_dim),
+            );
+        }
+        job
     };
     egui::ComboBox::from_id_salt((id, "size"))
         .selected_text(selected)
@@ -795,8 +863,14 @@ fn font_size_field(
         .show_ui(ui, |ui| {
             ui.selectable_value(&mut choice.size, 0.0, &system_name);
             ui.separator();
-            for size in FontChoice::size_choices(choice.size, range) {
-                let on = (choice.size - size).abs() < 0.05;
+            // A size kept from a platform that allows larger ones shows as the size used.
+            let current = if choice.size > 0.0 {
+                choice.size_in(system, range)
+            } else {
+                0.0
+            };
+            for size in FontChoice::size_choices(current, range) {
+                let on = (current - size).abs() < 0.05;
                 if ui.selectable_label(on, size_name(size)).clicked() {
                     choice.size = size;
                 }
@@ -804,12 +878,6 @@ fn font_size_field(
         })
         .response
         .on_hover_text(tr("opt.font_size_tip"));
-    let larger = tr("opt.font_larger");
-    if widgets::icon_button_enabled(ui, choice.can_step(system, 1.0, range), Icon::Plus, larger)
-        .clicked()
-    {
-        choice.step(system, 1.0, range);
-    }
 }
 
 /// Every setting shown in the Options dialog, by the tab that holds it, for search.
@@ -818,6 +886,7 @@ const OPT_INDEX: &[(OptTab, &str)] = &[
     (OptTab::General, "view.theme"),
     (OptTab::General, "theme.edit"),
     (OptTab::General, "theme.kde"),
+    (OptTab::General, "opt.fonts"),
     (OptTab::General, "opt.ui_font"),
     (OptTab::General, "opt.code_font"),
     (OptTab::General, "opt.tab_size"),
@@ -3667,6 +3736,11 @@ pub struct OxideMergeApp {
     font_lang: String,
     /// The interface and code font families the fonts were last installed with.
     applied_families: fonts::Families,
+    /// The [`system_fonts::generation`](crate::ui::system_fonts::generation) of the installed
+    /// fonts the fonts were last installed from.
+    font_generation: u64,
+    /// The smallest window size last asked of the window.
+    applied_min_window: Option<egui::Vec2>,
     /// The families PDF reports were last told to embed (see [`fonts::set_document_families`]).
     document_families: fonts::Families,
     /// The interface font size the style was last built for, in egui points.
@@ -4247,6 +4321,134 @@ fn tab_label(full: &str, source: &[PathBuf]) -> (String, Option<String>) {
     (parts[0].to_string(), Some(folders))
 }
 
+/// Find a short path that distinguishes this tab from others with the same label.
+fn tab_menu_context(paths: &[PathBuf], peers: &[&[PathBuf]]) -> Option<String> {
+    fn common_parent(paths: &[PathBuf]) -> Option<&Path> {
+        paths.first()?.parent()?.ancestors().find(|parent| {
+            paths
+                .iter()
+                .all(|path| path.parent().is_some_and(|dir| dir.starts_with(parent)))
+        })
+    }
+
+    fn suffix(path: &Path, depth: usize) -> PathBuf {
+        path.components()
+            .skip(path.components().count().saturating_sub(depth))
+            .collect()
+    }
+
+    let peers: Vec<_> = peers
+        .iter()
+        .copied()
+        .filter(|other| *other != paths)
+        .collect();
+    if paths.is_empty() || peers.is_empty() {
+        return None;
+    }
+    if let Some(parent) = common_parent(paths) {
+        let other_parents: Vec<_> = peers.iter().map(|other| common_parent(other)).collect();
+        for depth in 1..=parent.components().count() {
+            let label = suffix(parent, depth);
+            if other_parents
+                .iter()
+                .all(|other| other.is_none_or(|other| suffix(other, depth) != label))
+            {
+                return Some(label.display().to_string());
+            }
+        }
+    }
+
+    // Comparisons under the same parent may still differ in their individual side paths.
+    let parent_suffixes = |paths: &[PathBuf], depth| {
+        paths
+            .iter()
+            .map(|path| suffix(path.parent().unwrap_or(Path::new("")), depth))
+            .collect::<Vec<_>>()
+    };
+    let max_depth = paths
+        .iter()
+        .filter_map(|path| path.parent())
+        .map(|path| path.components().count())
+        .max()
+        .unwrap_or(0);
+    for depth in 1..=max_depth {
+        let sides = parent_suffixes(paths, depth);
+        if peers
+            .iter()
+            .all(|other| parent_suffixes(other, depth) != sides)
+        {
+            return Some(
+                sides
+                    .iter()
+                    .map(|side| side.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ↔ "),
+            );
+        }
+    }
+    None
+}
+
+/// Fit a tab label while keeping the end of each compared name or folder visible.
+fn fit_tab_text(ui: &egui::Ui, text: &str, font: &FontId, width: f32) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+
+    let measure = |text: &str| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+    };
+    if measure(text) <= width {
+        return text.to_owned();
+    }
+    let separator = " ↔ ";
+    let parts: Vec<_> = text.split(separator).collect();
+    let natural: Vec<_> = parts.iter().map(|part| measure(part)).collect();
+    let mut sorted = natural.clone();
+    sorted.sort_by(f32::total_cmp);
+    let mut remaining = width - measure(separator) * (parts.len() - 1) as f32;
+    let mut part_width = 0.0;
+    for (i, natural_width) in sorted.into_iter().enumerate() {
+        part_width = remaining / (parts.len() - i) as f32;
+        if natural_width >= part_width {
+            break;
+        }
+        remaining -= natural_width;
+    }
+    let fit = |(part, natural_width): (&str, f32)| {
+        if natural_width <= part_width {
+            return part.to_owned();
+        }
+        let chars: Vec<_> = part.grapheme_indices(true).map(|(i, _)| i).collect();
+        let mut best = "…".to_owned();
+        let (mut lo, mut hi) = (1, chars.len());
+        while lo < hi {
+            let keep = lo + (hi - lo) / 2;
+            // Favor the suffix, where file extensions and version names usually differ.
+            let head = keep.saturating_sub(10) / 3;
+            let prefix = chars[head];
+            let suffix = chars[chars.len() - (keep - head)];
+            let candidate = format!("{}…{}", &part[..prefix], &part[suffix..]);
+            if measure(&candidate) <= part_width {
+                best = candidate;
+                lo = keep + 1;
+            } else {
+                hi = keep;
+            }
+        }
+        best
+    };
+    parts
+        .into_iter()
+        .zip(natural)
+        .map(fit)
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
 /// `s`, cut to `max` characters with an ellipsis.
 fn shorten(s: &str, max: usize) -> String {
     if s.chars().count() > max {
@@ -4553,6 +4755,15 @@ fn drop_overlay(ctx: &egui::Context, filling_dialog: bool) {
 }
 
 impl OxideMergeApp {
+    /// Settings used to draw content, including the code font preview in Options.
+    fn content_config(&self) -> Config {
+        let mut cfg = self.cfg.clone();
+        if let Some(d) = &self.options_dlg {
+            cfg.code_font = d.cfg.code_font.clone();
+        }
+        cfg
+    }
+
     /// `stored` is the config as loaded, before the options of the command line went into `cfg`.
     #[cfg(test)]
     pub fn new(
@@ -4580,6 +4791,7 @@ impl OxideMergeApp {
         let lang = i18n::current_language().to_string();
         let families = cfg.font_families();
         fonts::setup_with(&cc.egui_ctx, &lang, &families);
+        crate::ui::system_fonts::watch(cc.egui_ctx.clone());
         let chosen_families = cfg.chosen_families();
         fonts::set_document_families(&chosen_families);
         // Zoom In and Out change the code font, which egui's own zoom would scale with everything.
@@ -4646,6 +4858,8 @@ impl OxideMergeApp {
             font_lang: lang,
             document_families: chosen_families,
             applied_families: families,
+            font_generation: crate::ui::system_fonts::generation(),
+            applied_min_window: None,
             applied_ui_px: None,
             applied_lang,
             visuals_dark: None,
@@ -11063,7 +11277,32 @@ impl OxideMergeApp {
             let logo = widgets::logo(ui, 22.0);
             let mut brand = logo.rect;
             // Narrow windows give the name's room to the menus and icons.
-            if ui.available_width() > 640.0 {
+            let menu_font = egui::TextStyle::Button.resolve(ui.style());
+            let menu_width: f32 = MENUS
+                .iter()
+                .map(|key| {
+                    ui.fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            tr(key).to_string(),
+                            menu_font.clone(),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                    }) + 2.0 * ui.spacing().button_padding.x
+                        + ui.spacing().item_spacing.x
+                })
+                .sum();
+            let brand_width = ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    "OxideMerge".into(),
+                    theme::semibold(theme::size::subtitle()),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
+            });
+            if ui.available_width() > menu_width + brand_width + 64.0 {
                 let name = egui::RichText::new("OxideMerge")
                     .font(theme::semibold(theme::size::subtitle()));
                 brand = brand.union(ui.add(egui::Label::new(name).selectable(false)).rect);
@@ -11086,7 +11325,9 @@ impl OxideMergeApp {
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, Icon::Help, &Cmd::Help.tip()).clicked() {
+                if ui.available_width() >= 36.0
+                    && widgets::icon_button(ui, Icon::Help, &Cmd::Help.tip()).clicked()
+                {
                     m.picked = Some(Cmd::Help);
                 }
                 let palette = Cmd::Palette.tip();
@@ -11526,228 +11767,455 @@ impl OxideMergeApp {
         let recovery_on = self.cfg.recovery;
         let mut drag_move: Option<(usize, usize)> = None;
         let n_tabs = self.tabs.len();
-        egui::ScrollArea::horizontal()
-            .id_salt("tabs")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let mut rects = Vec::with_capacity(n_tabs);
-                    let mut dragging: Option<usize> = None;
-                    for (i, t) in self.tabs.iter().enumerate() {
-                        let active = i == self.active;
-                        let full = t.title();
-                        let (title, folders) = tab_label(&full, &t.paths());
-                        let font = if active {
-                            theme::semibold(theme::size::dense())
-                        } else {
-                            FontId::proportional(theme::size::dense())
-                        };
-                        let galley = ui.painter().layout_no_wrap(
-                            shorten(&title, 40),
-                            font,
-                            if active { p.text } else { p.text_dim },
-                        );
-                        let sub = folders.map(|f| {
-                            ui.painter().layout_no_wrap(
-                                shorten(&f, 36),
-                                FontId::proportional(theme::size::caption()),
-                                p.text_dim,
-                            )
-                        });
-                        let sub_w = sub.as_ref().map_or(0.0, |g| g.size().x + 8.0);
-                        let w = 40.0 + galley.size().x + sub_w + 30.0;
-                        let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-                        let resp = ui.interact(
-                            rect,
-                            egui::Id::unique(("tab", t.id)),
-                            Sense::click_and_drag(),
-                        );
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::selected(egui::Role::Button, true, active, &full)
-                        });
-                        rects.push(rect);
-                        if resp.dragged() {
-                            dragging = Some(i);
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        }
-                        let close_rect = egui::Rect::from_center_size(
-                            egui::pos2(rect.right() - 17.0, rect.center().y + 1.0),
-                            vec2(20.0, 20.0),
-                        );
-                        let close_resp = ui.interact(
-                            close_rect,
-                            egui::Id::unique(("tab_close", t.id)),
-                            Sense::click(),
-                        );
-                        let painter = ui.painter();
-                        if active {
-                            let cr = CornerRadius {
-                                nw: 9,
-                                ne: 9,
-                                sw: 0,
-                                se: 0,
-                            };
-                            painter.rect_filled(rect, cr, p.surface);
-                            painter.hline(
-                                rect.left() + 8.0..=rect.right() - 8.0,
-                                rect.top() + 1.0,
-                                Stroke::new(2.0_f32, p.accent),
-                            );
-                        } else if resp.hovered() || close_resp.hovered() {
-                            painter.rect_filled(
-                                rect.shrink2(vec2(0.0, 3.0)).translate(vec2(0.0, 1.0)),
-                                8.0,
-                                p.control_hover,
-                            );
-                        }
-                        crate::ui::icons::paint(
-                            painter,
-                            egui::Rect::from_center_size(
-                                egui::pos2(rect.left() + 20.0, rect.center().y + 1.0),
-                                vec2(14.0, 14.0),
-                            ),
-                            t.icon(),
-                            if active { p.accent } else { p.text_dim },
-                        );
-                        let title_w = galley.size().x;
-                        painter.galley(
-                            egui::pos2(
-                                rect.left() + 36.0,
-                                rect.center().y + 1.0 - galley.size().y / 2.0,
-                            ),
-                            galley,
-                            p.text,
-                        );
-                        if let Some(sub) = sub {
-                            painter.galley(
-                                egui::pos2(
-                                    rect.left() + 36.0 + title_w + 8.0,
-                                    rect.center().y + 1.5 - sub.size().y / 2.0,
-                                ),
-                                sub,
-                                p.text_dim,
-                            );
-                        }
-                        // An unsaved tab shows a dot where its close button is, until pointed at.
-                        let modified = t.is_modified();
-                        let show_close =
-                            (active && !modified) || resp.hovered() || close_resp.hovered();
-                        if close_resp.hovered() {
-                            painter.rect_filled(close_rect, theme::radius::SM, p.control_active);
-                        }
-                        if show_close {
-                            crate::ui::icons::paint(
-                                painter,
-                                egui::Rect::from_center_size(close_rect.center(), vec2(11.0, 11.0)),
-                                Icon::Close,
-                                p.text_dim,
-                            );
-                        } else if modified {
-                            painter.circle_filled(close_rect.center(), 4.0, p.text);
-                        }
-                        widgets::focus_ring(
-                            ui,
-                            &resp,
-                            rect.shrink2(vec2(0.0, 3.0)),
-                            theme::radius::MD,
-                        );
-                        let close_resp = close_resp.on_hover_text(Cmd::CloseTab.tip());
-                        if close_resp.clicked() || resp.middle_clicked() {
-                            close = Some(i);
-                        } else if resp.clicked() {
-                            activate = Some(i);
-                        }
-                        if active && self.shown_active != Some(i) {
-                            resp.scroll_to_me(None);
-                            self.shown_active = Some(i);
-                        }
-                        let paths: Vec<String> =
-                            t.source.iter().map(|s| s.display().to_string()).collect();
-                        let resp = resp.on_hover_text(if paths.is_empty() {
-                            full
-                        } else {
-                            paths.join("\n")
-                        });
-                        let last = i + 1 == n_tabs;
-                        resp.context_menu(|ui| {
-                            widgets::menu_setup(ui);
-                            let mut item =
-                                |ui: &mut egui::Ui, label: &str, enabled: bool, c: Cmd| {
-                                    // Closing this tab is the menu's Close (⌘W) on the tab clicked.
-                                    let keys = match c {
-                                        Cmd::CloseTabAt(_) => Cmd::CloseTab.shown_key(),
-                                        c => c.shown_key(),
+        ui.horizontal_centered(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let tab_height = 30.0 + theme::grow();
+                ui.set_min_height(tab_height);
+                let open = tr("menu.open").trim_end_matches(['.', '…']);
+                if widgets::icon_button(ui, Icon::Plus, &widgets::with_key(open, Cmd::Open.key()))
+                    .clicked()
+                {
+                    new_tab = true;
+                }
+                let menu_width = (ui.ctx().content_rect().width() - 48.0).clamp(100.0, 420.0);
+                let menu_height = (ui.ctx().content_rect().height() - 120.0).clamp(80.0, 360.0);
+                let tabs_menu = widgets::icon_button(ui, Icon::MoreHorizontal, tr("tab.open_tabs"));
+                egui::Popup::menu(&tabs_menu)
+                    .frame(widgets::pick_frame(ui))
+                    .show(|ui| {
+                        widgets::menu_setup(ui);
+                        ui.set_width(menu_width);
+                        egui::ScrollArea::vertical()
+                            .max_width(menu_width)
+                            .max_height(menu_height)
+                            .animated(false)
+                            .show(ui, |ui| {
+                                let entries: Vec<_> = self
+                                    .tabs
+                                    .iter()
+                                    .map(|tab| {
+                                        let title = tab.title();
+                                        let paths = tab.paths();
+                                        let label = tab_label(&title, &paths);
+                                        (title, paths, label)
+                                    })
+                                    .collect();
+                                let mut groups = std::collections::HashMap::new();
+                                for (_, paths, label) in &entries {
+                                    groups
+                                        .entry(label)
+                                        .or_insert_with(Vec::new)
+                                        .push(paths.as_slice());
+                                }
+                                for (i, (title, paths, label)) in entries.iter().enumerate() {
+                                    let tab = &self.tabs[i];
+                                    let (name, folders) = label;
+                                    let folders = tab_menu_context(paths, &groups[label])
+                                        .or_else(|| folders.clone());
+                                    let row_width = menu_width - 16.0;
+                                    let modified = tab.is_modified();
+                                    let marker = if modified { "●  " } else { "" };
+                                    let font = egui::TextStyle::Button.resolve(ui.style());
+                                    let marker_width = ui.fonts_mut(|fonts| {
+                                        fonts
+                                            .layout_no_wrap(
+                                                marker.to_owned(),
+                                                font.clone(),
+                                                egui::Color32::PLACEHOLDER,
+                                            )
+                                            .size()
+                                            .x
+                                    });
+                                    let text_width = row_width
+                                        - 2.0 * ui.spacing().button_padding.x
+                                        - 4.0
+                                        - marker_width;
+                                    let (visible, label) = if let Some(folders) = folders {
+                                        let name_fit =
+                                            fit_tab_text(ui, name, &font, text_width * 0.5 - 8.0);
+                                        let folder_fit = fit_tab_text(
+                                            ui,
+                                            &folders,
+                                            &font,
+                                            text_width * 0.5 - 8.0,
+                                        );
+                                        (
+                                            format!("{name_fit} · {folder_fit}"),
+                                            format!("{name} · {folders}"),
+                                        )
+                                    } else {
+                                        (fit_tab_text(ui, name, &font, text_width), name.clone())
                                     };
-                                    if widgets::menu_item(ui, enabled, label, &keys).clicked() {
-                                        tab_cmd = Some(c);
+                                    let selected = i == self.active;
+                                    let row = ui.add_sized(
+                                        [row_width, ui.spacing().interact_size.y],
+                                        egui::Button::selectable(
+                                            selected,
+                                            format!("{marker}{visible}"),
+                                        )
+                                        .truncate(),
+                                    );
+                                    let accessible_label = if modified {
+                                        format!("{label} · {}", tr("dlg.unsaved"))
+                                    } else {
+                                        label
+                                    };
+                                    row.widget_info(|| {
+                                        egui::WidgetInfo::selected(
+                                            egui::Role::Button,
+                                            true,
+                                            selected,
+                                            &accessible_label,
+                                        )
+                                    });
+                                    if row.gained_focus() {
+                                        row.scroll_to_me(None);
+                                    }
+                                    let tooltip = if paths.is_empty() {
+                                        title.clone()
+                                    } else {
+                                        paths
+                                            .iter()
+                                            .map(|path| path.display().to_string())
+                                            .collect::<Vec<_>>()
+                                            .join("\n")
+                                    };
+                                    if row.on_hover_text(tooltip).clicked() {
+                                        activate = Some(i);
+                                        self.shown_active = None;
                                         ui.close();
                                     }
-                                };
-                            item(ui, tr("menu.close_tab"), true, Cmd::CloseTabAt(i));
-                            item(
-                                ui,
-                                tr("tab.close_others"),
-                                n_tabs > 1,
-                                Cmd::CloseOtherTabs(i),
-                            );
-                            item(ui, tr("tab.close_right"), !last, Cmd::CloseTabsToRight(i));
-                            item(ui, tr("tab.close_all"), true, Cmd::CloseAllTabs);
-                            if recovery_on {
-                                ui.separator();
-                                let mut keep = !t.no_recovery;
-                                if ui
-                                    .checkbox(&mut keep, tr("tab.keep_for_recovery"))
-                                    .on_hover_text(tr("tab.keep_for_recovery_tip"))
-                                    .changed()
-                                {
-                                    recovery_toggle = Some(i);
-                                    ui.close();
                                 }
-                            }
-                            if !paths.is_empty() {
-                                ui.separator();
-                                if ui.button(tr("cmd.copy_path")).clicked() {
-                                    ui.ctx().copy_text(paths.join("\n"));
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                    if let (Some(from), Some(pos)) = (dragging, ui.ctx().pointer_interact_pos()) {
-                        // Move only once the pointer passes the middle of the neighbor, so tabs of
-                        // different widths don't swap back and forth.
-                        let to = (0..n_tabs).find(|&j| {
-                            let r = rects[j];
-                            (j > from && pos.x > r.center().x && pos.x <= r.right() + 2.0)
-                                || (j < from && pos.x < r.center().x && pos.x >= r.left() - 2.0)
-                        });
-                        let to = to.or_else(|| {
-                            if pos.x > rects[n_tabs - 1].right() {
-                                Some(n_tabs - 1)
-                            } else if pos.x < rects[0].left() {
-                                Some(0)
+                            });
+                    });
+                let state_id = egui::Id::unique("tab_strip_scroll_metrics");
+                let (offset, width, max): (f32, f32, f32) =
+                    ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
+                let right = widgets::icon_button_enabled(
+                    ui,
+                    max > offset + 0.5,
+                    Icon::ChevronRight,
+                    tr("tab.scroll_right"),
+                );
+                let pending_id = egui::Id::unique("tab_strip_scroll_left_pending");
+                let left_pending = ui
+                    .data_mut(|d| d.remove_temp::<bool>(pending_id))
+                    .unwrap_or(false);
+                let direction = if left_pending {
+                    -1.0
+                } else if right.clicked() {
+                    1.0
+                } else {
+                    0.0
+                };
+                let strip_width =
+                    (ui.available_width() - right.rect.width() - ui.spacing().item_spacing.x)
+                        .max(1.0);
+                let (slot, _) =
+                    ui.allocate_exact_size(vec2(strip_width, tab_height), Sense::hover());
+                // The toolbar is laid out from the right, while tab order and scroll
+                // offsets run from the left.
+                let mut strip = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("tab_strip")
+                        .max_rect(slot)
+                        .layout(Layout::top_down(Align::Min)),
+                );
+                strip.set_clip_rect(strip.clip_rect().intersect(slot));
+                let mut area = egui::ScrollArea::horizontal()
+                    .id_salt("tabs")
+                    .animated(false)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                if direction != 0.0 {
+                    area = area.horizontal_scroll_offset(
+                        (offset + direction * width * 0.8).clamp(0.0, max),
+                    );
+                }
+                let output = area.show(&mut strip, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let mut rects = Vec::with_capacity(n_tabs);
+                        let mut dragging: Option<usize> = None;
+                        for (i, t) in self.tabs.iter().enumerate() {
+                            let active = i == self.active;
+                            let full = t.title();
+                            let current_paths = t.paths();
+                            let (title, folders) = tab_label(&full, &current_paths);
+                            let font = if active {
+                                theme::semibold(theme::size::dense())
                             } else {
-                                None
+                                FontId::proportional(theme::size::dense())
+                            };
+                            let truncated = |text: String, font: FontId, width: f32| {
+                                let text = fit_tab_text(ui, &text, &font, width);
+                                egui::WidgetText::from(egui::RichText::new(text).font(font))
+                                    .into_galley(
+                                        ui,
+                                        Some(egui::TextWrapMode::Truncate),
+                                        width,
+                                        egui::TextStyle::Body,
+                                    )
+                            };
+                            let galley = truncated(
+                                title,
+                                font,
+                                if folders.is_some() { 165.0 } else { 220.0 },
+                            );
+                            let sub = folders.map(|f| {
+                                truncated(f, FontId::proportional(theme::size::caption()), 100.0)
+                            });
+                            let sub_w = sub.as_ref().map_or(0.0, |g| g.size().x + 6.0);
+                            let w = (66.0 + galley.size().x + sub_w).max(92.0);
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(w, tab_height), Sense::hover());
+                            let close_rect = egui::Rect::from_center_size(
+                                egui::pos2(rect.right() - 15.0, rect.center().y),
+                                vec2(20.0, 20.0),
+                            );
+                            let tab_target = egui::Rect::from_min_max(
+                                rect.min,
+                                egui::pos2(close_rect.left(), rect.bottom()),
+                            );
+                            let resp = ui.interact(
+                                tab_target,
+                                egui::Id::unique(("tab", t.id)),
+                                Sense::click_and_drag(),
+                            );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, active, &full)
+                            });
+                            rects.push(rect);
+                            if resp.dragged() {
+                                dragging = Some(i);
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             }
-                        });
-                        if let Some(to) = to.filter(|&to| to != from) {
-                            drag_move = Some((from, to));
+                            let close_resp = ui.interact(
+                                close_rect,
+                                egui::Id::unique(("tab_close", t.id)),
+                                Sense::click(),
+                            );
+                            close_resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    format!("{} — {full}", tr(Cmd::CloseTab.label())),
+                                )
+                            });
+                            let painter = ui.painter();
+                            let card = rect.shrink2(vec2(0.0, 2.0));
+                            if active {
+                                painter.rect(
+                                    card,
+                                    theme::radius::MD,
+                                    p.surface,
+                                    Stroke::new(1.0, p.border_strong),
+                                    egui::StrokeKind::Inside,
+                                );
+                                painter.hline(
+                                    card.left() + 9.0..=card.right() - 9.0,
+                                    card.bottom() - 1.5,
+                                    Stroke::new(2.0_f32, p.accent),
+                                );
+                            } else if resp.hovered() || close_resp.hovered() {
+                                painter.rect_filled(card, theme::radius::MD, p.control_hover);
+                            }
+                            crate::ui::icons::paint(
+                                painter,
+                                egui::Rect::from_center_size(
+                                    egui::pos2(rect.left() + 13.0, rect.center().y),
+                                    vec2(14.0, 14.0),
+                                ),
+                                t.icon(),
+                                if active { p.accent } else { p.text_dim },
+                            );
+                            let title_w = galley.size().x;
+                            painter.galley(
+                                egui::pos2(
+                                    rect.left() + 26.0,
+                                    rect.center().y - galley.size().y / 2.0,
+                                ),
+                                galley,
+                                if active { p.text } else { p.text_dim },
+                            );
+                            if let Some(sub) = sub {
+                                painter.galley(
+                                    egui::pos2(
+                                        rect.left() + 26.0 + title_w + 6.0,
+                                        rect.center().y - sub.size().y / 2.0,
+                                    ),
+                                    sub,
+                                    p.text_dim,
+                                );
+                            }
+                            if t.is_modified() {
+                                painter.circle_filled(
+                                    egui::pos2(close_rect.left() - 6.0, close_rect.center().y),
+                                    3.0,
+                                    p.text,
+                                );
+                            }
+                            let show_close = active
+                                || resp.hovered()
+                                || close_resp.hovered()
+                                || close_resp.has_focus();
+                            if close_resp.hovered() {
+                                painter.rect_filled(
+                                    close_rect,
+                                    theme::radius::SM,
+                                    p.control_active,
+                                );
+                            }
+                            if show_close {
+                                crate::ui::icons::paint(
+                                    painter,
+                                    egui::Rect::from_center_size(
+                                        close_rect.center(),
+                                        vec2(11.0, 11.0),
+                                    ),
+                                    Icon::Close,
+                                    p.text_dim,
+                                );
+                            }
+                            widgets::focus_ring(ui, &resp, card, theme::radius::MD);
+                            widgets::focus_ring(ui, &close_resp, close_rect, theme::radius::SM);
+                            let close_resp = close_resp.on_hover_text(Cmd::CloseTab.tip());
+                            if close_resp.clicked() || resp.middle_clicked() {
+                                close = Some(i);
+                            } else if resp.clicked() {
+                                activate = Some(i);
+                            }
+                            let focused = resp.gained_focus() || close_resp.gained_focus();
+                            let newly_active = active && self.shown_active != Some(i);
+                            if newly_active {
+                                self.shown_active = Some(i);
+                            }
+                            if focused || newly_active {
+                                let delta = if rect.left() < slot.left() {
+                                    slot.left() - rect.left()
+                                } else if rect.right() > slot.right() {
+                                    slot.right() - rect.right()
+                                } else {
+                                    0.0
+                                };
+                                if delta != 0.0 {
+                                    ui.scroll_with_delta(vec2(delta, 0.0));
+                                }
+                            }
+                            let paths: Vec<String> = current_paths
+                                .iter()
+                                .map(|s| s.display().to_string())
+                                .collect();
+                            let resp = resp.on_hover_text(if paths.is_empty() {
+                                full
+                            } else {
+                                paths.join("\n")
+                            });
+                            let last = i + 1 == n_tabs;
+                            resp.context_menu(|ui| {
+                                widgets::menu_setup(ui);
+                                let mut item =
+                                    |ui: &mut egui::Ui, label: &str, enabled: bool, c: Cmd| {
+                                        // Closing this tab is the menu's Close (⌘W) on the tab clicked.
+                                        let keys = match c {
+                                            Cmd::CloseTabAt(_) => Cmd::CloseTab.shown_key(),
+                                            c => c.shown_key(),
+                                        };
+                                        if widgets::menu_item(ui, enabled, label, &keys).clicked() {
+                                            tab_cmd = Some(c);
+                                            ui.close();
+                                        }
+                                    };
+                                item(ui, tr("menu.close_tab"), true, Cmd::CloseTabAt(i));
+                                item(
+                                    ui,
+                                    tr("tab.close_others"),
+                                    n_tabs > 1,
+                                    Cmd::CloseOtherTabs(i),
+                                );
+                                item(ui, tr("tab.close_right"), !last, Cmd::CloseTabsToRight(i));
+                                item(ui, tr("tab.close_all"), true, Cmd::CloseAllTabs);
+                                if recovery_on {
+                                    ui.separator();
+                                    let mut keep = !t.no_recovery;
+                                    if ui
+                                        .checkbox(&mut keep, tr("tab.keep_for_recovery"))
+                                        .on_hover_text(tr("tab.keep_for_recovery_tip"))
+                                        .changed()
+                                    {
+                                        recovery_toggle = Some(i);
+                                        ui.close();
+                                    }
+                                }
+                                if !paths.is_empty() {
+                                    ui.separator();
+                                    if ui.button(tr("cmd.copy_path")).clicked() {
+                                        ui.ctx().copy_text(paths.join("\n"));
+                                        ui.close();
+                                    }
+                                }
+                            });
                         }
-                    }
-                    ui.add_space(4.0);
-                    let open = tr("menu.open").trim_end_matches(['.', '…']);
-                    if widgets::icon_button(
-                        ui,
-                        Icon::Plus,
-                        &widgets::with_key(open, Cmd::Open.key()),
-                    )
-                    .clicked()
-                    {
-                        new_tab = true;
-                    }
+                        let drag_pos = ui
+                            .ctx()
+                            .pointer_interact_pos()
+                            .filter(|pos| slot.y_range().contains(pos.y));
+                        if let (Some(from), Some(pos)) = (dragging, drag_pos) {
+                            let x = pos.x.clamp(slot.left(), slot.right());
+                            let edge = 28.0;
+                            let left = (1.0 - (x - slot.left()) / edge).max(0.0);
+                            let right = (1.0 - (slot.right() - x) / edge).max(0.0);
+                            let step = 720.0 * ui.input(|i| i.stable_dt.min(0.05));
+                            let delta =
+                                ((right - left) * step).clamp(-offset, (max - offset).max(0.0));
+                            if delta.abs() > 0.01 {
+                                ui.scroll_with_delta(vec2(-delta, 0.0));
+                            }
+                            // Move only once the pointer passes the middle of the neighbor, so tabs of
+                            // different widths don't swap back and forth.
+                            let to = (0..n_tabs).find(|&j| {
+                                let r = rects[j];
+                                (j > from && x > r.center().x && x <= r.right() + 2.0)
+                                    || (j < from && x < r.center().x && x >= r.left() - 2.0)
+                            });
+                            let to = to.or_else(|| {
+                                if x > rects[n_tabs - 1].right() {
+                                    Some(n_tabs - 1)
+                                } else if x < rects[0].left() {
+                                    Some(0)
+                                } else {
+                                    None
+                                }
+                            });
+                            if let Some(to) = to.filter(|&to| to != from) {
+                                drag_move = Some((from, to));
+                            }
+                        }
+                    });
                 });
+                let metrics = (
+                    output.state.clamped_offset().x,
+                    output.inner_rect.width(),
+                    (output.content_size.x - output.inner_rect.width()).max(0.0),
+                );
+                if (metrics.0 - offset).abs() > 0.5 || (metrics.2 - max).abs() > 0.5 {
+                    ui.ctx().request_repaint();
+                }
+                ui.data_mut(|d| d.insert_temp(state_id, metrics));
+                if widgets::icon_button_enabled(
+                    ui,
+                    offset > 0.5,
+                    Icon::ChevronLeft,
+                    tr("tab.scroll_left"),
+                )
+                .clicked()
+                {
+                    ui.data_mut(|d| d.insert_temp(pending_id, true));
+                    ui.ctx().request_repaint();
+                }
             });
+        });
         if let Some(i) = activate {
             self.active = i;
         }
@@ -12659,6 +13127,8 @@ impl OxideMergeApp {
         let modal = egui::Modal::new(egui::Id::unique(id)).show(ctx, |ui| {
             let viewport = ctx.content_rect();
             let width = (viewport.width() - 32.0).clamp(1.0, 780.0);
+            // Room for the title and the buttons, which grow with the interface font.
+            let chrome = 120.0 + 2.5 * theme::grow();
             ui.set_width(width);
             if editing_theme {
                 leave = widgets::dialog_title(ui, tr("theme.editor"));
@@ -12669,7 +13139,7 @@ impl OxideMergeApp {
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(scroll_salt)
-                    .max_height((viewport.height() - 120.0).clamp(1.0, 660.0))
+                    .max_height((viewport.height() - chrome).clamp(1.0, 660.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let editor = d.theme.get_or_insert_with(|| ThemeEditor::new(&d.cfg));
@@ -12698,25 +13168,33 @@ impl OxideMergeApp {
                     ui.set_width(nav_width);
                     widgets::search_edit(ui, &mut d.search, tr("opt.search"), nav_width);
                     ui.add_space(6.0);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let searching = !d.search.trim().is_empty();
-                    for (t, icon, key) in OptTab::ALL {
-                        if searching && !results.iter().any(|(rt, _)| *rt == t) {
-                            continue;
-                        }
-                        let sel = !searching && d.tab == t;
-                        if widgets::nav_item(ui, sel, icon, tr(key)).clicked() {
-                            d.tab = t;
-                            d.search.clear();
-                        }
-                    }
+                    // The pages scroll too where a big interface font makes them taller than
+                    // the window.
+                    let search_height = ui.min_rect().height();
+                    egui::ScrollArea::vertical()
+                        .id_salt("options_nav")
+                        .max_height((viewport.height() - chrome - search_height).clamp(1.0, 420.0))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            let searching = !d.search.trim().is_empty();
+                            for (t, icon, key) in OptTab::ALL {
+                                if searching && !results.iter().any(|(rt, _)| *rt == t) {
+                                    continue;
+                                }
+                                let sel = !searching && d.tab == t;
+                                if widgets::nav_item(ui, sel, icon, tr(key)).clicked() {
+                                    d.tab = t;
+                                    d.search.clear();
+                                }
+                            }
+                        });
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     let page = d.search.trim().is_empty().then_some(d.tab);
                     egui::ScrollArea::vertical()
                         .id_salt(("options_content", page))
-                        .max_height((viewport.height() - 120.0).clamp(1.0, 420.0))
+                        .max_height((viewport.height() - chrome).clamp(1.0, 420.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
@@ -13995,6 +14473,12 @@ impl eframe::App for OxideMergeApp {
             theme::set_ui_px(ui_px);
             self.applied_ui_px = Some(ui_px);
         }
+        // The smallest window grows with the interface font, but not past the screen.
+        let min_window = theme::min_window_on(ctx.input(|i| i.viewport().monitor_size));
+        if self.applied_min_window != Some(min_window) {
+            self.applied_min_window = Some(min_window);
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(min_window));
+        }
         if self.visuals_dark != Some(look) || colors_changed || size_changed {
             self.visuals_dark = Some(look);
             theme::apply(ctx, look.0, look.1);
@@ -14003,8 +14487,14 @@ impl eframe::App for OxideMergeApp {
             i18n::set_language(&self.cfg.language);
             self.applied_lang = self.cfg.language.clone();
         }
-        if self.font_lang != i18n::current_language() || self.applied_families != families {
+        // Fonts installed or removed while running may be the ones chosen.
+        let generation = crate::ui::system_fonts::generation();
+        if self.font_lang != i18n::current_language()
+            || self.applied_families != families
+            || self.font_generation != generation
+        {
             self.font_lang = i18n::current_language().to_string();
+            self.font_generation = generation;
             fonts::setup_with(ctx, &self.font_lang, &families);
             self.applied_families = families;
         }
@@ -14132,7 +14622,7 @@ impl eframe::App for OxideMergeApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(content_fill))
             .show(root, |ui| {
-                let cfg = self.cfg.clone();
+                let cfg = self.content_config();
                 let named = self.named_filters.clone();
                 if !self.tabs.is_empty() {
                     ui.spacing_mut().item_spacing.y = 0.0;

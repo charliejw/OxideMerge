@@ -5022,9 +5022,11 @@ General::
   the system message font and Cascadia Mono or Consolas on Windows, and San Francisco and SF Mono
   or Menlo on macOS. The family lists *System default* first and then every installed family,
   including those in your own font folder; the code font lists fixed-width families first. The size
-  picker lists *System* with the desktop's size first, then common sizes in points; the − and +
-  buttons beside it make the font a point smaller or larger. The interface font goes from 6 to 24 pt,
-  so menus and dialogs still fit the window, and the code font from 6 to 40 pt. PDF reports embed
+  picker lists *System* with the desktop's size first, then common sizes in points. The interface font goes from 6 pt to 24 pt
+  on macOS and 18 pt elsewhere, and the code font from 6 to 40 pt. With a bigger interface font
+  the smallest window grows with it, up to what the screen holds, so menus and dialogs still fit.
+  When the desktop's fonts change, the fonts that follow it change too within a few seconds,
+  without a restart; fonts installed meanwhile are listed and used too. PDF reports embed
   the same fonts where their licences allow it. The reset button beside each goes
   back to the desktop's family and size, and a line of sample text shows the code font. Controls
   grow with a bigger interface font, so its text is never cut off; icons keep their size.

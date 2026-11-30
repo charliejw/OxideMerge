@@ -94,6 +94,29 @@ pub fn ui_scale() -> f32 {
     ui_px() / crate::ui::system_fonts::CLASSIC_PX
 }
 
+/// The smallest window at the size the type scale was made for.
+pub const MIN_WINDOW: egui::Vec2 = egui::vec2(640.0, 400.0);
+
+/// The smallest window for the interface font in use: [`MIN_WINDOW`], grown with the text so
+/// that dialogs whose rows don't wrap still fit.
+pub fn min_window() -> egui::Vec2 {
+    MIN_WINDOW * ui_scale().max(1.0)
+}
+
+/// [`min_window`], kept within a screen of `monitor` with room for the window's title bar and
+/// the desktop's panels: past it, dialogs scroll.
+pub fn min_window_on(monitor: Option<egui::Vec2>) -> egui::Vec2 {
+    let grown = min_window();
+    let Some(monitor) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else {
+        return grown;
+    };
+    let room = monitor - egui::vec2(MIN_WINDOW_MARGIN, 2.0 * MIN_WINDOW_MARGIN);
+    grown.min(room).max(MIN_WINDOW)
+}
+
+/// Room left around the smallest window for the title bar and the desktop's panels.
+const MIN_WINDOW_MARGIN: f32 = 48.0;
+
 /// How much taller controls and rows are than at the size the type scale was made for, so that
 /// bigger text fits: a row of text is about 1.3 times its size. Controls never shrink, as their
 /// icons keep their size.

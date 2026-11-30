@@ -61,9 +61,15 @@ pub struct FontChoice {
 impl FontChoice {
     /// Smallest and largest sizes of the code font, in points.
     pub const SIZES: std::ops::RangeInclusive<f32> = 6.0..=40.0;
-    /// Smallest and largest sizes of the interface font, in points: past 24 pt, menus and
-    /// dialogs no longer fit a window.
-    pub const UI_SIZES: std::ops::RangeInclusive<f32> = 6.0..=24.0;
+    /// Smallest and largest sizes of the interface font, in points: up to 24 egui points (24 pt on
+    /// macOS, 18 pt elsewhere), for which the inside of the smallest window, grown to fit (see
+    /// [`crate::ui::theme::min_window`]), is no bigger than a 1280 × 720 screen. On smaller
+    /// screens it stops short of the screen, and dialogs scroll.
+    pub const UI_SIZES: std::ops::RangeInclusive<f32> = 6.0..=if cfg!(target_os = "macos") {
+        24.0
+    } else {
+        18.0
+    };
 
     /// The sizes the size picker of Options lists within `range`, in points, with `current`
     /// among them.
@@ -89,23 +95,8 @@ impl FontChoice {
         step: f32,
         range: &std::ops::RangeInclusive<f32>,
     ) {
-        let size = self.size_or(system) + step;
+        let size = self.size_in(system, range) + step;
         self.size = size.clamp(*range.start(), *range.end());
-    }
-
-    /// Whether [`Self::step`] by `step` would change the size.
-    pub fn can_step(
-        &self,
-        system: &crate::ui::system_fonts::SystemFont,
-        step: f32,
-        range: &std::ops::RangeInclusive<f32>,
-    ) -> bool {
-        let size = self.size_or(system);
-        if step < 0.0 {
-            size > *range.start()
-        } else {
-            size < *range.end()
-        }
     }
 
     /// The family to use: the chosen one, or `system`'s.
@@ -124,6 +115,15 @@ impl FontChoice {
         } else {
             system.size
         }
+    }
+
+    /// [`Self::size_or`] within `range`: the size used.
+    pub fn size_in(
+        &self,
+        system: &crate::ui::system_fonts::SystemFont,
+        range: &std::ops::RangeInclusive<f32>,
+    ) -> f32 {
+        self.size_or(system).clamp(*range.start(), *range.end())
     }
 }
 
@@ -582,8 +582,7 @@ impl Config {
     pub fn code_px(&self) -> f32 {
         crate::ui::system_fonts::pt_to_px(
             self.code_font
-                .size_or(crate::ui::system_fonts::code())
-                .clamp(*FontChoice::SIZES.start(), *FontChoice::SIZES.end()),
+                .size_in(crate::ui::system_fonts::code(), &FontChoice::SIZES),
         )
     }
 
@@ -591,8 +590,7 @@ impl Config {
     pub fn ui_px(&self) -> f32 {
         crate::ui::system_fonts::pt_to_px(
             self.ui_font
-                .size_or(crate::ui::system_fonts::ui())
-                .clamp(*FontChoice::UI_SIZES.start(), *FontChoice::UI_SIZES.end()),
+                .size_in(crate::ui::system_fonts::ui(), &FontChoice::UI_SIZES),
         )
     }
 
@@ -683,6 +681,18 @@ impl Config {
         if let Some(px) = old_font_size {
             let pt = crate::ui::system_fonts::px_to_pt(px);
             cfg.code_font.size = (pt * 10.0).round() / 10.0;
+        }
+        // A size out of range, written by hand, is kept as the nearest one any platform allows;
+        // the interface's, smaller on some platforms than others, is kept as read for those
+        // that allow it, and used as the nearest one allowed here (see `FontChoice::size_in`).
+        for font in [&mut cfg.ui_font, &mut cfg.code_font] {
+            if font.size > 0.0 {
+                font.size = font
+                    .size
+                    .clamp(*FontChoice::SIZES.start(), *FontChoice::SIZES.end());
+            } else {
+                font.size = 0.0;
+            }
         }
         Some(cfg)
     }
@@ -1001,11 +1011,11 @@ mod tests {
         font.step(system, 1.0, &code);
         assert_eq!(font.size, system.size + 1.0);
         font.size = *code.end();
-        assert!(!font.can_step(system, 1.0, &code) && font.can_step(system, -1.0, &code));
         font.step(system, 1.0, &code);
         assert_eq!(font.size, *code.end());
         font.size = *code.start();
-        assert!(!font.can_step(system, -1.0, &code));
+        font.step(system, -1.0, &code);
+        assert_eq!(font.size, *code.start());
         // An odd size, as an older version's converted one, is listed in order.
         let sizes = FontChoice::size_choices(10.5, &code);
         assert!(sizes.windows(2).all(|w| w[0] < w[1]));
@@ -1024,7 +1034,6 @@ mod tests {
             size: *ui.end(),
             ..Default::default()
         };
-        assert!(!font.can_step(system, 1.0, &ui));
         font.step(system, 5.0, &ui);
         assert_eq!(font.size, *ui.end());
         let cfg = Config {
@@ -1035,5 +1044,23 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(cfg.ui_px(), crate::ui::system_fonts::pt_to_px(*ui.end()));
+        // Read from the settings, the size is the one used.
+        let cfg = Config::parse(
+            r#"{"ui_font": {"family": "", "size": 40}, "code_font": {"family": "", "size": 2}}"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.ui_font.size, *FontChoice::SIZES.end());
+        assert_eq!(cfg.ui_px(), crate::ui::system_fonts::pt_to_px(*ui.end()));
+        assert_eq!(cfg.code_font.size, *FontChoice::SIZES.start());
+        // A size another platform allows is kept, and shown and stepped as the one used here.
+        let mac = Config::parse(r#"{"ui_font": {"family": "", "size": 24}}"#).unwrap();
+        assert_eq!(mac.ui_font.size, 24.0);
+        let system = crate::ui::system_fonts::ui();
+        assert_eq!(mac.ui_font.size_in(system, &ui), 24.0_f32.min(*ui.end()));
+        let mut stepped = mac.ui_font.clone();
+        stepped.step(system, -1.0, &ui);
+        assert_eq!(stepped.size, 24.0_f32.min(*ui.end()) - 1.0);
+        let cfg = Config::parse(r#"{"ui_font": {"family": "", "size": -3}}"#).unwrap();
+        assert_eq!(cfg.ui_font.size, 0.0);
     }
 }
