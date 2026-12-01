@@ -1285,11 +1285,37 @@ pub fn nav_item(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> Respons
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// The frame of every dialog: the same margin, corners, border and shadow as a window, so
+/// modal dialogs and floating windows look alike (egui gives a modal the tighter frame of a
+/// popup menu).
+pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::window(&ctx.global_style())
+}
+
+/// A modal dialog in [`dialog_frame`].
+pub fn modal(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
+    egui::Modal::new(id).frame(dialog_frame(ctx))
+}
+
+/// A floating, non-modal dialog in [`dialog_frame`], without egui's own title bar: its content
+/// starts with a [`dialog_title`] like a modal dialog's, and closes the window itself.
+pub fn dialog_window<'a>(ctx: &egui::Context, title: &'a str) -> egui::Window<'a> {
+    egui::Window::new(title)
+        .title_bar(false)
+        .collapsible(false)
+        .frame(dialog_frame(ctx))
+}
+
+/// Room [`dialog_frame`]'s margins take around a dialog's content, across and down.
+pub fn dialog_chrome(ctx: &egui::Context) -> Vec2 {
+    ctx.global_style().spacing.window_margin.sum()
+}
+
 /// Dialog title row with a close button; returns true when the close button was clicked.
 pub fn dialog_title(ui: &mut Ui, title: &str) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).font(theme::semibold(theme::size::title())));
+        ui.label(dialog_title_text(title));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close = icon_button(
                 ui,
@@ -1303,6 +1329,19 @@ pub fn dialog_title(ui: &mut Ui, title: &str) -> bool {
     close
 }
 
+/// A dialog's title, without the ellipsis of the menu item that opened it.
+fn dialog_title_text(title: &str) -> egui::RichText {
+    let title = title.trim_end_matches(['.', '…']);
+    egui::RichText::new(title).font(theme::semibold(theme::size::title()))
+}
+
+/// Title of a dialog that is answered by its buttons alone, with no close button: the same
+/// size and spacing as [`dialog_title`].
+pub fn dialog_heading(ui: &mut Ui, title: &str) {
+    ui.label(dialog_title_text(title));
+    ui.add_space(6.0);
+}
+
 /// Right-aligned dialog button row.
 pub fn dialog_footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(10.0);
@@ -1312,6 +1351,19 @@ pub fn dialog_footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             add(ui);
         });
     });
+}
+
+/// Width of a slider's value box: three digits, so the labels after a column of sliders line
+/// up whatever their values.
+const SLIDER_VALUE_WIDTH: f32 = 40.0;
+
+/// Adds `slider` with a value box of [`SLIDER_VALUE_WIDTH`].
+pub fn slider(ui: &mut Ui, slider: egui::Slider) -> Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.x = SLIDER_VALUE_WIDTH;
+        ui.add(slider)
+    })
+    .inner
 }
 
 /// Small dimmed section caption.

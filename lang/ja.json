@@ -1089,6 +1089,7 @@
   "theme.appearance": "外観",
   "theme.name": "名前",
   "theme.name_hint": "無題のテーマ",
+  "theme.high_contrast_note": "ハイコントラストがオンです。ここで設定した色の一部はそれで上書きされます。",
   "theme.section_ui": "インターフェース",
   "theme.section_diff": "比較ビュー",
   "theme.section_syntax": "構文",

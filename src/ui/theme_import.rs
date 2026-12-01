@@ -8,6 +8,7 @@
 
 use crate::ui::theme_file::{hex, CustomTheme, Format, Imported, Section, ThemeError};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -413,6 +414,41 @@ pub fn kde_current() -> Option<Imported> {
     kde(&text)
 }
 
+/// The light and dark colors on screen: those of the settings, or with KDE colors on, those of
+/// `kde` (the scheme read by [`kde_current`]) where it has them, with the diff colors of a
+/// migrated accessibility setting laid over it.
+pub fn shown_themes<'a>(
+    cfg: &'a crate::config::Config,
+    kde: Option<&'a Imported>,
+) -> (Cow<'a, CustomTheme>, Cow<'a, CustomTheme>) {
+    let kde = kde.filter(|_| cfg.kde_colors);
+    let pick = |scheme: Option<&'a CustomTheme>, own: &'a CustomTheme| match scheme {
+        Some(base) if cfg.migrated_accessible_kde => {
+            let mut result = base.clone();
+            result.diff.extend(own.diff.clone());
+            for key in ["success", "danger"] {
+                if let Some(color) = own.ui.get(key) {
+                    result.ui.insert(key.to_owned(), color.clone());
+                }
+            }
+            Cow::Owned(result)
+        }
+        Some(base) => Cow::Borrowed(base),
+        None => Cow::Borrowed(own),
+    };
+    (
+        pick(kde.and_then(|k| k.light.as_ref()), &cfg.light_colors),
+        pick(kde.and_then(|k| k.dark.as_ref()), &cfg.dark_colors),
+    )
+}
+
+/// The light colors on screen, for a printed report: [`shown_themes`] with the KDE scheme read
+/// now when the colors follow it.
+pub fn shown_light(cfg: &crate::config::Config) -> CustomTheme {
+    let kde = cfg.kde_colors.then(kde_current).flatten();
+    shown_themes(cfg, kde.as_ref()).0.into_owned()
+}
+
 /// When `kdeglobals` last changed, to tell when the color scheme may have changed.
 pub fn kdeglobals_changed() -> Option<std::time::SystemTime> {
     std::fs::metadata(kdeglobals_path()?).ok()?.modified().ok()
@@ -422,6 +458,35 @@ pub fn kdeglobals_changed() -> Option<std::time::SystemTime> {
 mod tests {
     use super::*;
     use crate::ui::theme_file::import;
+
+    #[test]
+    fn shown_themes_follow_kde_and_lay_migrated_diff_colors_over_it() {
+        let mut cfg = crate::config::Config::default();
+        cfg.light_colors
+            .diff
+            .insert("added".into(), "#0000FF".into());
+        cfg.light_colors
+            .ui
+            .insert("surface".into(), "#111111".into());
+        let mut scheme = CustomTheme::default();
+        scheme.ui.insert("surface".into(), "#EEEEEE".into());
+        let kde = Imported {
+            light: Some(scheme.clone()),
+            dark: None,
+            format: Format::Kde,
+        };
+        // KDE colors off: the settings' own colors, even with a scheme read.
+        assert_eq!(*shown_themes(&cfg, Some(&kde)).0, cfg.light_colors);
+        // KDE colors on: the scheme, not the hidden colors of the settings.
+        cfg.kde_colors = true;
+        assert_eq!(*shown_themes(&cfg, Some(&kde)).0, scheme);
+        assert_eq!(*shown_themes(&cfg, Some(&kde)).1, cfg.dark_colors);
+        // Migrated: the scheme with the accessible diff colors over it.
+        cfg.migrated_accessible_kde = true;
+        let light = shown_themes(&cfg, Some(&kde)).0.into_owned();
+        assert_eq!(light.ui.get("surface").unwrap(), "#EEEEEE");
+        assert_eq!(light.diff.get("added").unwrap(), "#0000FF");
+    }
 
     /// A SourceGit theme as their repository has them (Nord, MIT license).
     const NORD: &str = r##"{

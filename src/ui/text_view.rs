@@ -8221,12 +8221,14 @@ impl TextView {
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let mut done = false;
         let mut cancel = false;
-        egui::Window::new(tr("dlg.bookmark_comment"))
-            .collapsible(false)
+        widgets::dialog_window(ui.ctx(), tr("dlg.bookmark_comment"))
             .resizable(false)
-            .open(&mut open)
+            .fixed_size(vec2(360.0, 0.0))
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
+                if widgets::dialog_title(ui, tr("dlg.bookmark_comment")) {
+                    open = false;
+                }
                 ui.label(format!(
                     "{} {} {}",
                     side_name(p, self.n()),
@@ -8241,13 +8243,9 @@ impl TextView {
                 if focus {
                     r.request_focus();
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(tr("btn.ok")).clicked() {
-                        done = true;
-                    }
-                    if ui.button(tr("btn.cancel")).clicked() {
-                        cancel = true;
-                    }
+                widgets::dialog_footer(ui, |ui| {
+                    done = widgets::primary_button(ui, tr("btn.ok")).clicked();
+                    cancel = widgets::secondary_button(ui, tr("btn.cancel")).clicked();
                 });
             });
         if done {
@@ -8983,11 +8981,13 @@ impl TextView {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(tr("table.edit_cell"))
+        widgets::dialog_window(ui.ctx(), tr("table.edit_cell"))
             .id(self.id.with("cell_edit"))
-            .collapsible(false)
-            .open(&mut open)
+            .default_width(420.0)
             .show(ui.ctx(), |ui| {
+                if widgets::dialog_title(ui, tr("table.edit_cell")) {
+                    open = false;
+                }
                 ui.label(format!(
                     "{} · {} {} · {} {}",
                     self.panes[edit.pane].doc.title(),
@@ -9005,9 +9005,9 @@ impl TextView {
                     response.request_focus();
                     edit.focus = false;
                 }
-                ui.horizontal(|ui| {
-                    apply = ui.button(tr("btn.ok")).clicked();
-                    cancel = ui.button(tr("btn.cancel")).clicked();
+                widgets::dialog_footer(ui, |ui| {
+                    apply = widgets::primary_button(ui, tr("btn.ok")).clicked();
+                    cancel = widgets::secondary_button(ui, tr("btn.cancel")).clicked();
                 });
             });
         if apply {
@@ -10591,24 +10591,29 @@ impl TextView {
             let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
             let mut go = false;
             let max = self.panes[self.active_pane].doc.lines.len().max(1);
-            egui::Window::new(tr("dlg.goto"))
-                .collapsible(false)
+            widgets::dialog_window(ui.ctx(), tr("dlg.goto"))
                 .resizable(false)
-                .open(&mut open)
+                .fixed_size(vec2(320.0, 0.0))
                 .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
                 .show(ui.ctx(), |ui| {
+                    if widgets::dialog_title(ui, tr("dlg.goto")) {
+                        open = false;
+                    }
                     ui.horizontal(|ui| {
                         ui.label(tr("label.line"));
                         let r = ui.add(
-                            egui::TextEdit::singleline(&mut g).hint_text(format!("1 – {max}")),
+                            egui::TextEdit::singleline(&mut g)
+                                .hint_text(format!("1 – {max}"))
+                                .desired_width(f32::INFINITY),
                         );
                         r.request_focus();
                         if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                             go = true;
                         }
-                        if ui.button(tr("btn.ok")).clicked() {
-                            go = true;
-                        }
+                    });
+                    widgets::dialog_footer(ui, |ui| {
+                        go |= widgets::primary_button(ui, tr("btn.ok")).clicked();
+                        open &= !widgets::secondary_button(ui, tr("btn.cancel")).clicked();
                     });
                 });
             if go {

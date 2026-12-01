@@ -10671,6 +10671,8 @@ fn options_keep_their_size(screen: egui::Vec2) {
     gui.screen = screen;
     gui.app.open_options(OptTab::General);
     gui.settle();
+    // The dialog grows into place over a few frames when it opens.
+    gui.frames(3);
     let corners = |gui: &Gui| {
         let find = |label: &str| {
             gui.widgets
@@ -10790,6 +10792,8 @@ fn theme_color_pickers_open_whole_inside_the_window() {
     let mut gui = Gui::start("theme_color_pickers", None);
     gui.menu(&[tr("menu.view"), tr("view.theme"), tr("theme.edit")]);
     gui.settle();
+    // The editor's preview opens animated, moving the centred dialog until it is done.
+    gui.frames(3);
     let wells: Vec<Rect> = gui
         .widgets
         .iter()

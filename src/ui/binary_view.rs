@@ -1857,23 +1857,30 @@ impl BinaryView {
         };
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let mut go = false;
-        egui::Window::new(tr("cmd.goto_offset"))
-            .collapsible(false)
+        widgets::dialog_window(ui.ctx(), tr("cmd.goto_offset"))
             .resizable(false)
-            .open(&mut open)
+            .fixed_size(vec2(320.0, 0.0))
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
+                if widgets::dialog_title(ui, tr("cmd.goto_offset")) {
+                    open = false;
+                }
                 ui.horizontal(|ui| {
                     ui.label(tr("label.offset"));
                     let hint = format!("0 – 0x{:X}", max_len.saturating_sub(1));
-                    let r = ui.add(egui::TextEdit::singleline(&mut g).hint_text(hint));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut g)
+                            .hint_text(hint)
+                            .desired_width(f32::INFINITY),
+                    );
                     r.request_focus();
                     if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         go = true;
                     }
-                    if ui.button(tr("btn.ok")).clicked() {
-                        go = true;
-                    }
+                });
+                widgets::dialog_footer(ui, |ui| {
+                    go |= widgets::primary_button(ui, tr("btn.ok")).clicked();
+                    open &= !widgets::secondary_button(ui, tr("btn.cancel")).clicked();
                 });
             });
         if go {

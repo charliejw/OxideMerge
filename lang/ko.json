@@ -1089,6 +1089,7 @@
   "theme.appearance": "모양",
   "theme.name": "이름",
   "theme.name_hint": "제목 없는 테마",
+  "theme.high_contrast_note": "고대비가 켜져 있어 여기서 설정한 색 일부를 덮어씁니다.",
   "theme.section_ui": "인터페이스",
   "theme.section_diff": "비교 보기",
   "theme.section_syntax": "구문",

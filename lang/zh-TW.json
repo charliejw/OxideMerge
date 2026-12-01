@@ -1089,6 +1089,7 @@
   "theme.appearance": "外觀",
   "theme.name": "名稱",
   "theme.name_hint": "未命名的主題",
+  "theme.high_contrast_note": "已開啟高對比：它會蓋過這裡設定的部分顏色。",
   "theme.section_ui": "介面",
   "theme.section_diff": "比較檢視",
   "theme.section_syntax": "語法",

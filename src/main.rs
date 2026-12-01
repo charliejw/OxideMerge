@@ -526,7 +526,7 @@ fn pdf_options(cli: &Cli, cfg: &Config) -> core::pdf_report::PdfOptions {
             Layout::SideBySide
         },
         context: (!cli.whole_file).then_some(cli.context),
-        theme: Some(cfg.light_colors.clone()),
+        theme: Some(ui::theme_import::shown_light(cfg)),
     }
 }
 

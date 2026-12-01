@@ -1089,6 +1089,7 @@
   "theme.appearance": "Оформление",
   "theme.name": "Название",
   "theme.name_hint": "Тема без названия",
+  "theme.high_contrast_note": "Включена высокая контрастность: она заменяет часть заданных здесь цветов.",
   "theme.section_ui": "Интерфейс",
   "theme.section_diff": "Окна сравнения",
   "theme.section_syntax": "Синтаксис",

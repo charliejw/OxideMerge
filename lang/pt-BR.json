@@ -1089,6 +1089,7 @@
   "theme.appearance": "Aparência",
   "theme.name": "Nome",
   "theme.name_hint": "Tema sem título",
+  "theme.high_contrast_note": "O alto contraste está ativado: ele muda algumas das cores definidas aqui.",
   "theme.section_ui": "Interface",
   "theme.section_diff": "Visões de comparação",
   "theme.section_syntax": "Sintaxe",

@@ -144,7 +144,7 @@ impl SaveJob {
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<SaveStep> {
         let mut step = None;
-        let modal = egui::Modal::new(egui::Id::unique("save_job_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("save_job_dialog")).show(ctx, |ui| {
             ui.set_width(520.0);
             let pal = widgets::pal(ui);
             if widgets::dialog_title(ui, &tr("dlg.save_job").replace("...", "")) {
@@ -432,7 +432,7 @@ impl RunJob {
         let mut step = None;
         let mut again = false;
         let dir = self.dir.clone();
-        let modal = egui::Modal::new(egui::Id::unique("run_job_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("run_job_dialog")).show(ctx, |ui| {
             ui.set_min_width(520.0);
             ui.set_max_width(760.0);
             let pal = widgets::pal(ui);

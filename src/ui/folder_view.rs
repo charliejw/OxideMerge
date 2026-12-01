@@ -1030,20 +1030,24 @@ impl FolderView {
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let mut done = false;
         let mut cancel = false;
-        egui::Window::new(tr("dlg.bookmark_comment"))
+        widgets::dialog_window(ui.ctx(), tr("dlg.bookmark_comment"))
             .id(self.id.with("folder_note"))
-            .collapsible(false)
-            .open(&mut open)
+            .resizable(false)
+            .fixed_size(egui::vec2(360.0, 0.0))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ui.ctx(), |ui| {
+                if widgets::dialog_title(ui, tr("dlg.bookmark_comment")) {
+                    open = false;
+                }
                 ui.label(&path);
                 ui.add(
                     egui::TextEdit::multiline(&mut note)
                         .desired_rows(4)
                         .desired_width(360.0),
                 );
-                ui.horizontal(|ui| {
-                    done = ui.button(tr("btn.ok")).clicked();
-                    cancel = ui.button(tr("btn.cancel")).clicked();
+                widgets::dialog_footer(ui, |ui| {
+                    done = widgets::primary_button(ui, tr("btn.ok")).clicked();
+                    cancel = widgets::secondary_button(ui, tr("btn.cancel")).clicked();
                 });
             });
         if done {
@@ -2487,14 +2491,16 @@ impl FolderView {
         };
         let mut open = true;
         let screen = ctx.content_rect();
-        egui::Window::new(self.items[i].rel_path())
+        let title = self.items[i].rel_path();
+        widgets::dialog_window(ctx, &title)
             .id(self.id.with("peek"))
-            .open(&mut open)
-            .collapsible(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(screen.center())
             .default_size([720.0_f32.min(screen.width() - 80.0), 460.0])
             .show(ctx, |ui| {
+                if widgets::dialog_title(ui, &title) {
+                    open = false;
+                }
                 let pal = widgets::pal(ui);
                 ui.label(
                     egui::RichText::new(tr("peek.hint"))
@@ -2801,11 +2807,11 @@ impl FolderView {
         };
         let (mut keep, mut run) = (true, false);
         let c = plan.counts();
-        egui::Modal::new(self.id.with("merge")).show(ui.ctx(), |ui| {
+        widgets::modal(ui.ctx(), self.id.with("merge")).show(ui.ctx(), |ui| {
             ui.set_min_width(400.0);
             ui.set_max_width(520.0);
             let pal = widgets::pal(ui);
-            ui.heading(tr("cmd.folder_merge"));
+            widgets::dialog_heading(ui, tr("cmd.folder_merge"));
             ui.label(trf(
                 "msg.folder_merge_plan",
                 &[
@@ -2891,9 +2897,9 @@ impl FolderView {
             return;
         };
         let (mut keep, mut run) = (true, false);
-        egui::Modal::new(self.id.with("select_pattern")).show(ui.ctx(), |ui| {
+        widgets::modal(ui.ctx(), self.id.with("select_pattern")).show(ui.ctx(), |ui| {
             ui.set_min_width(380.0);
-            ui.heading(tr("cmd.select_pattern"));
+            widgets::dialog_heading(ui, tr("cmd.select_pattern"));
             ui.label(tr("hint.select_pattern"));
             let r = ui.add(
                 egui::TextEdit::singleline(&mut text)
@@ -5045,11 +5051,11 @@ impl FolderView {
                     ],
                 ),
             };
-            egui::Modal::new(self.id.with("confirm")).show(ui.ctx(), |ui| {
+            widgets::modal(ui.ctx(), self.id.with("confirm")).show(ui.ctx(), |ui| {
                 ui.set_min_width(400.0);
                 ui.set_max_width(520.0);
                 let pal = widgets::pal(ui);
-                ui.heading(tr("dlg.confirm"));
+                widgets::dialog_heading(ui, tr("dlg.confirm"));
                 ui.label(msg);
                 ui.add_space(4.0);
                 egui::Frame::new()

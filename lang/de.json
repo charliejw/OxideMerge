@@ -1089,6 +1089,7 @@
   "theme.appearance": "Darstellung",
   "theme.name": "Name",
   "theme.name_hint": "Unbenanntes Design",
+  "theme.high_contrast_note": "Hoher Kontrast ist aktiv: Er überschreibt einige der hier gesetzten Farben.",
   "theme.section_ui": "Oberfläche",
   "theme.section_diff": "Vergleichsansichten",
   "theme.section_syntax": "Syntax",

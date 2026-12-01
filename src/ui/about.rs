@@ -2,10 +2,9 @@
 //! strip it shares with the Help & Shortcuts dialog.
 
 use crate::i18n::{tr, trf};
+use crate::ui::icons::Icon;
 use crate::ui::{theme, widgets};
-use egui::{Color32, CornerRadius, Margin, RichText, Sense, Shadow, Stroke, Vec2};
-
-const RADIUS: u8 = 10;
+use egui::RichText;
 
 const FEATURES: [&str; 4] = [
     "about.feature_compare",
@@ -17,100 +16,32 @@ const FEATURES: [&str; 4] = [
 /// Draws the dialog. Returns true once it should close.
 pub fn show(ctx: &egui::Context) -> bool {
     let mut close = false;
-    let response = egui::Modal::new(egui::Id::unique("about_dialog"))
-        .frame(dialog_frame(ctx))
-        .show(ctx, |ui| {
-            ui.set_width(600.0);
-            ui.spacing_mut().item_spacing.y = 3.0;
-            title_bar(ui, tr("menu.about"), &mut close);
-            egui::Frame::new()
-                .inner_margin(Margin {
-                    left: 24,
-                    right: 28,
-                    top: 22,
-                    bottom: 24,
-                })
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        widgets::logo(ui, 120.0);
-                        ui.add_space(24.0);
-                        ui.vertical(body);
-                    });
-                });
+    let response = widgets::modal(ctx, egui::Id::unique("about_dialog")).show(ctx, |ui| {
+        ui.set_width(600.0);
+        title_bar(ui, tr("menu.about"), &mut close);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.add_space(4.0);
+        ui.horizontal_top(|ui| {
+            widgets::logo(ui, 120.0);
+            ui.add_space(24.0);
+            ui.vertical(body);
         });
+    });
     close || response.should_close()
 }
 
-/// Card behind the About and Help & Shortcuts dialogs.
-pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    let dark = ctx.global_style().visuals.dark_mode;
-    let p = theme::palette(dark);
-    egui::Frame::new()
-        .fill(p.surface)
-        .corner_radius(CornerRadius::same(RADIUS))
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .shadow(Shadow {
-            offset: [0, 12],
-            blur: 32,
-            spread: 0,
-            color: Color32::from_black_alpha(if dark { 90 } else { 45 }),
-        })
-}
-
-/// Window-style strip across the top of a dialog with the logo, `title`, and a close button that
-/// sets `close`.
+/// The title row of the About and Help & Shortcuts dialogs: the same as every dialog's
+/// ([`widgets::dialog_title`]), with a close button named Close, as these dialogs only show.
 pub fn title_bar(ui: &mut egui::Ui, title: &str, close: &mut bool) {
-    let p = widgets::pal(ui);
-    let corners = CornerRadius {
-        nw: RADIUS,
-        ne: RADIUS,
-        sw: 0,
-        se: 0,
-    };
-    egui::Frame::new()
-        .fill(p.chrome)
-        .corner_radius(corners)
-        .inner_margin(Margin::symmetric(theme::space::LG, theme::space::SM))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                widgets::logo(ui, 18.0);
-                ui.label(
-                    RichText::new(title)
-                        .size(theme::size::dense())
-                        .color(p.text),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if close_button(ui).on_hover_text(tr("btn.close")).clicked() {
-                        *close = true;
-                    }
-                });
-            });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).font(theme::semibold(theme::size::title())));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::icon_button(ui, Icon::Close, tr("btn.close")).clicked() {
+                *close = true;
+            }
         });
-}
-
-fn close_button(ui: &mut egui::Ui) -> egui::Response {
-    let p = widgets::pal(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tr("btn.close"))
     });
-    let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(theme::radius::SM), p.control_hover);
-    }
-    let arm = 5.0;
-    let color = if response.hovered() {
-        p.text
-    } else {
-        p.text_dim
-    };
-    let stroke = Stroke::new(1.4_f32, color);
-    let c = rect.center();
-    painter.line_segment([c + Vec2::new(-arm, -arm), c + Vec2::new(arm, arm)], stroke);
-    painter.line_segment([c + Vec2::new(arm, -arm), c + Vec2::new(-arm, arm)], stroke);
-    response
+    ui.add_space(6.0);
 }
 
 /// What the About dialog shows for the build: just `date` for a clean release of the matching

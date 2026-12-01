@@ -1182,9 +1182,11 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
     let mut export: Option<Option<RuleSet>> = None;
     // Long names and descriptions wrap or are shortened, rather than widening the dialog
     // past a small window.
+    // The name and the description share what the Edit and Delete buttons leave.
+    let text_width = ((ui.available_width() - 200.0) / 2.0).clamp(120.0, 220.0);
     egui::Grid::new("rules_grid")
         .num_columns(4)
-        .max_col_width(220.0)
+        .max_col_width(text_width)
         .striped(true)
         .show(ui, |ui| {
             if ui.radio(d.cfg.rules.is_empty(), tr("rules.none")).clicked() {
@@ -3020,7 +3022,7 @@ fn remote_chooser(
         }
     }
 
-    let modal = egui::Modal::new(egui::Id::unique("remote_browse_dialog")).show(ctx, |ui| {
+    let modal = widgets::modal(ctx, egui::Id::unique("remote_browse_dialog")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
         if widgets::dialog_title(ui, tr("label.remote_path")) {
@@ -3643,6 +3645,17 @@ enum ToastUndo {
     Workspace(usize, Workspace),
 }
 
+/// The light and dark colors shown while KDE colors carry a migrated accessibility setting, and
+/// what they were built from.
+struct KdeOverlay {
+    /// When `kdeglobals` had changed as the scheme was read.
+    stamp: Option<Option<std::time::SystemTime>>,
+    /// The light and dark colors of the settings.
+    own: (CustomTheme, CustomTheme),
+    /// The scheme's light and dark colors with the migrated diff colors over them.
+    shown: (CustomTheme, CustomTheme),
+}
+
 pub struct OxideMergeApp {
     baseline_start: Box<super::baseline_panel::BaselinePanel>,
     /// Folder synchronizations that did not finish, found at startup.
@@ -3754,6 +3767,9 @@ pub struct OxideMergeApp {
     kde: Option<(Option<std::time::SystemTime>, Option<Imported>)>,
     /// When `kdeglobals` was last looked at.
     kde_checked: Option<f64>,
+    /// The KDE scheme with the migrated diff colors over it, built once for each change of the
+    /// scheme or of the settings' colors rather than every frame.
+    kde_overlay: Option<KdeOverlay>,
     allow_close: bool,
     /// When to try saving the settings again after saving them failed.
     settings_retry: Option<f64>,
@@ -4865,6 +4881,7 @@ impl OxideMergeApp {
             applied_colors: None,
             kde: None,
             kde_checked: None,
+            kde_overlay: None,
             allow_close: false,
             settings_retry: None,
             shown_active: None,
@@ -5335,9 +5352,9 @@ impl OxideMergeApp {
             .flatten()
             .filter(|&&c| c)
             .count();
-        let modal = egui::Modal::new(egui::Id::unique("recovery_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("recovery_dialog")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading(tr("recovery.title"));
+            widgets::dialog_heading(ui, tr("recovery.title"));
             let saved = usable.first().map(|s| s.saved.clone()).unwrap_or_default();
             ui.label(trf(
                 "recovery.found",
@@ -5774,47 +5791,48 @@ impl OxideMergeApp {
         let (mut ok, mut cancel) = (false, false);
         // The Enter that opened the archive is not taken as an answer.
         let first = std::mem::take(&mut p.focus);
-        let modal = egui::Modal::new(egui::Id::unique("archive_password_dialog")).show(ctx, |ui| {
-            ui.set_min_width(380.0);
-            ui.set_max_width(520.0);
-            if widgets::dialog_title(ui, &plain(tr("label.archive_password_title"))) {
-                cancel = true;
-            }
-            let key = if p.wrong {
-                "msg.archive_password_wrong"
-            } else {
-                "msg.archive_password_needed"
-            };
-            let file = p.archive.display().to_string();
-            ui.add(egui::Label::new(trf(key, &[("file", file)])).wrap());
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(tr("label.archive_password"));
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut *p.password)
-                        .password(true)
-                        .desired_width(240.0),
-                );
-                if first {
-                    field.request_focus();
-                }
-            });
-            let ready = !p.password.is_empty();
-            widgets::dialog_footer(ui, |ui| {
-                ui.add_enabled_ui(ready, |ui| {
-                    if widgets::primary_button(ui, tr("btn.ok")).clicked()
-                        || (ready && !first && ui.input(|i| i.key_pressed(Key::Enter)))
-                    {
-                        ok = true;
-                    }
-                });
-                if widgets::secondary_button(ui, tr("btn.cancel")).clicked()
-                    || ui.input(|i| i.key_pressed(Key::Escape))
-                {
+        let modal =
+            widgets::modal(ctx, egui::Id::unique("archive_password_dialog")).show(ctx, |ui| {
+                ui.set_min_width(380.0);
+                ui.set_max_width(520.0);
+                if widgets::dialog_title(ui, &plain(tr("label.archive_password_title"))) {
                     cancel = true;
                 }
+                let key = if p.wrong {
+                    "msg.archive_password_wrong"
+                } else {
+                    "msg.archive_password_needed"
+                };
+                let file = p.archive.display().to_string();
+                ui.add(egui::Label::new(trf(key, &[("file", file)])).wrap());
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(tr("label.archive_password"));
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut *p.password)
+                            .password(true)
+                            .desired_width(240.0),
+                    );
+                    if first {
+                        field.request_focus();
+                    }
+                });
+                let ready = !p.password.is_empty();
+                widgets::dialog_footer(ui, |ui| {
+                    ui.add_enabled_ui(ready, |ui| {
+                        if widgets::primary_button(ui, tr("btn.ok")).clicked()
+                            || (ready && !first && ui.input(|i| i.key_pressed(Key::Enter)))
+                        {
+                            ok = true;
+                        }
+                    });
+                    if widgets::secondary_button(ui, tr("btn.cancel")).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
+                        cancel = true;
+                    }
+                });
             });
-        });
         if modal.should_close() {
             cancel = true;
         }
@@ -6274,7 +6292,7 @@ impl OxideMergeApp {
                 }
             });
             let modal =
-                egui::Modal::new(egui::Id::unique("remote_connect_dialog")).show(ctx, |ui| {
+                widgets::modal(ctx, egui::Id::unique("remote_connect_dialog")).show(ctx, |ui| {
                     ui.set_min_width(440.0);
                     ui.set_max_width(600.0);
                     if widgets::dialog_title(ui, &plain(tr("menu.open_remote"))) {
@@ -6370,23 +6388,15 @@ impl OxideMergeApp {
                             ui.end_row();
                             if !d.protocol.is_ftp() {
                                 ui.label(tr("label.remote_auth"));
-                                ui.horizontal(|ui| {
-                                    ui.selectable_value(
-                                        &mut d.sign_in,
-                                        SignIn::Password,
-                                        tr("label.remote_password"),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.sign_in,
-                                        SignIn::Key,
-                                        tr("label.remote_key"),
-                                    );
-                                    ui.selectable_value(
-                                        &mut d.sign_in,
-                                        SignIn::Agent,
-                                        tr("label.remote_agent"),
-                                    );
-                                });
+                                widgets::segmented(
+                                    ui,
+                                    &mut d.sign_in,
+                                    &[
+                                        (SignIn::Password, tr("label.remote_password")),
+                                        (SignIn::Key, tr("label.remote_key")),
+                                        (SignIn::Agent, tr("label.remote_agent")),
+                                    ],
+                                );
                                 ui.end_row();
                             }
                             if d.sign_in() == SignIn::Agent {
@@ -6403,7 +6413,7 @@ impl OxideMergeApp {
                                 ui.horizontal(|ui| {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut d.key_path)
-                                            .desired_width(260.0),
+                                            .desired_width(220.0),
                                     );
                                     if widgets::icon_button(ui, Icon::File, tr("btn.browse_file"))
                                         .clicked()
@@ -6482,7 +6492,7 @@ impl OxideMergeApp {
                                 let path = ui.add(
                                     egui::TextEdit::singleline(&mut d.remote_path)
                                         .hint_text(tr("msg.remote_path_hint"))
-                                        .desired_width(260.0),
+                                        .desired_width(220.0),
                                 );
                                 if focus == Some(3) {
                                     path.request_focus();
@@ -6607,7 +6617,7 @@ impl OxideMergeApp {
             return;
         };
         let (mut ok, mut cancel) = (false, false);
-        let modal = egui::Modal::new(egui::Id::unique("remote_ask_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("remote_ask_dialog")).show(ctx, |ui| {
             ui.set_min_width(380.0);
             if widgets::dialog_title(ui, &plain(tr("label.remote_ask_title"))) {
                 cancel = true;
@@ -6785,7 +6795,7 @@ impl OxideMergeApp {
                 }
             }
             let mut stop = false;
-            egui::Modal::new(egui::Id::unique("remote_load_dialog")).show(ctx, |ui| {
+            widgets::modal(ctx, egui::Id::unique("remote_load_dialog")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 // What is going on: reaching the server, then fetching from it; and how far
                 // that is: the bytes and entries read, when there are any, and the seconds.
@@ -6892,9 +6902,9 @@ impl OxideMergeApp {
             return;
         };
         let (mut trust, mut cancel) = (false, false);
-        let modal = egui::Modal::new(egui::Id::unique("host_prompt")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("host_prompt")).show(ctx, |ui| {
             ui.set_width(520.0);
-            ui.heading(tr("dlg.unknown_host"));
+            widgets::dialog_heading(ui, tr("dlg.unknown_host"));
             ui.label(if p.host.key_type == tr("label.tls_certificate") {
                 trf(
                     "msg.ftps_unknown_cert",
@@ -7429,12 +7439,15 @@ impl OxideMergeApp {
             return;
         }
         let mut stop = None;
-        egui::Window::new(tr("open.title"))
+        widgets::dialog_window(ctx, tr("open.title"))
             .id(egui::Id::unique("opening_progress"))
             .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -40.0))
-            .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(tr("open.title"))
+                        .font(theme::semibold(theme::size::subtitle())),
+                );
                 for o in &self.opening {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -7478,7 +7491,7 @@ impl OxideMergeApp {
         let Some(result) = result else {
             let label = format!("{} @ {}", load.path.display(), load.rev);
             let mut stop = false;
-            egui::Modal::new(egui::Id::unique("rev_load_dialog")).show(ctx, |ui| {
+            widgets::modal(ctx, egui::Id::unique("rev_load_dialog")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -7531,9 +7544,9 @@ impl OxideMergeApp {
             .iter()
             .find(|w| w.is_named(name))
             .map(|w| w.name.clone());
-        egui::Modal::new(egui::Id::unique("workspace_save_dialog")).show(ctx, |ui| {
+        widgets::modal(ctx, egui::Id::unique("workspace_save_dialog")).show(ctx, |ui| {
             ui.set_min_width(360.0);
-            ui.heading(tr("menu.save_workspace"));
+            widgets::dialog_heading(ui, &plain(tr("menu.save_workspace")));
             let field = ui.add(
                 egui::TextEdit::singleline(name)
                     .char_limit(MAX_WORKSPACE_NAME)
@@ -7592,9 +7605,9 @@ impl OxideMergeApp {
         let mut open = None;
         let mut delete = None;
         let mut close = false;
-        egui::Modal::new(egui::Id::unique("manage_workspaces_dialog")).show(ctx, |ui| {
+        widgets::modal(ctx, egui::Id::unique("manage_workspaces_dialog")).show(ctx, |ui| {
             ui.set_min_width(360.0);
-            ui.heading(tr("menu.manage_workspaces"));
+            widgets::dialog_heading(ui, &plain(tr("menu.manage_workspaces")));
             egui::ScrollArea::vertical()
                 .max_height(320.0)
                 .show(ui, |ui| {
@@ -8296,6 +8309,19 @@ impl OxideMergeApp {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(EVERY));
     }
 
+    /// The light colors on screen, for a printed report: the KDE scheme already read while the
+    /// colors follow it, read now otherwise.
+    fn shown_light(&self) -> crate::ui::theme_file::CustomTheme {
+        match &self.kde {
+            Some((_, kde)) if self.cfg.kde_colors => {
+                theme_import::shown_themes(&self.cfg, kde.as_ref())
+                    .0
+                    .into_owned()
+            }
+            _ => theme_import::shown_light(&self.cfg),
+        }
+    }
+
     /// Takes the colors of the theme editor, should the program end while it is open: they are
     /// kept, as the editor's own window kept them. The rest of an Options draft is dropped.
     fn take_theme_edits(&mut self) {
@@ -8504,7 +8530,7 @@ impl OxideMergeApp {
         let mut keep = true;
         let mut save = false;
         let problem = d.draft.problem();
-        let modal = egui::Modal::new(egui::Id::unique("rule_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("rule_dialog")).show(ctx, |ui| {
             ui.set_width(600.0);
             if widgets::dialog_title(ui, tr("cmd.add_rule")) {
                 keep = false;
@@ -9285,7 +9311,7 @@ impl OxideMergeApp {
             return;
         }
         let mut pdf = PdfOptions {
-            theme: Some(self.cfg.light_colors.clone()),
+            theme: Some(self.shown_light()),
             page: if self.cfg.pdf_letter {
                 PageSize::Letter
             } else {
@@ -9625,7 +9651,7 @@ impl OxideMergeApp {
             }
         };
         if !finished {
-            egui::Modal::new(egui::Id::unique("repack_dialog")).show(ctx, |ui| {
+            widgets::modal(ctx, egui::Id::unique("repack_dialog")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -10065,9 +10091,9 @@ impl OxideMergeApp {
             return;
         };
         let (mut go, mut cancel) = (false, false);
-        let modal = egui::Modal::new(egui::Id::unique("reload_prompt")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("reload_prompt")).show(ctx, |ui| {
             ui.set_width(440.0);
-            ui.heading(tr("menu.reload_remote"));
+            widgets::dialog_heading(ui, tr("menu.reload_remote"));
             ui.label(tr("msg.reload_remote_discards"));
             widgets::dialog_footer(ui, |ui| {
                 if widgets::primary_button(ui, tr("btn.reload_remote")).clicked() {
@@ -10104,7 +10130,7 @@ impl OxideMergeApp {
         };
         if !finished {
             let mut stop = false;
-            egui::Modal::new(egui::Id::unique("reload_dialog")).show(ctx, |ui| {
+            widgets::modal(ctx, egui::Id::unique("reload_dialog")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -10329,7 +10355,7 @@ impl OxideMergeApp {
         }
         if !finished {
             let mut stop = false;
-            egui::Modal::new(egui::Id::unique("upload_dialog")).show(ctx, |ui| {
+            widgets::modal(ctx, egui::Id::unique("upload_dialog")).show(ctx, |ui| {
                 ui.set_width(480.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -10766,12 +10792,24 @@ impl OxideMergeApp {
     }
 
     fn stats_dialog(&mut self, ctx: &egui::Context) {
+        /// A right-aligned number or column header of the statistics. A cell of its own width
+        /// rather than the rest of the row, so that the grid's stripes span every column.
+        fn stats_cell(ui: &mut egui::Ui, text: egui::RichText) {
+            let height = ui.spacing().interact_size.y;
+            ui.allocate_ui_with_layout(
+                vec2(72.0, height),
+                Layout::right_to_left(Align::Center),
+                |ui| ui.label(text),
+            );
+        }
+
         let Some(d) = &self.stats_dlg else {
             return;
         };
         let mut keep = true;
-        let modal = egui::Modal::new(egui::Id::unique("stats_dialog")).show(ctx, |ui| {
-            ui.set_min_width(360.0);
+        let modal = widgets::modal(ctx, egui::Id::unique("stats_dialog")).show(ctx, |ui| {
+            // As wide as its labels and a cell per column, so the table fills the dialog.
+            ui.set_width((220.0 + 96.0 * d.columns.len().max(1) as f32).max(360.0));
             if widgets::dialog_title(ui, &plain(tr("menu.statistics"))) {
                 keep = false;
             }
@@ -10783,16 +10821,14 @@ impl OxideMergeApp {
                     if d.columns.iter().any(|c| !c.is_empty()) {
                         ui.label("");
                         for c in &d.columns {
-                            ui.strong(c);
+                            stats_cell(ui, egui::RichText::new(c).strong());
                         }
                         ui.end_row();
                     }
                     for (label, values) in &d.rows {
                         ui.label(label);
                         for v in values {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(egui::RichText::new(v).monospace());
-                            });
+                            stats_cell(ui, egui::RichText::new(v).monospace());
                         }
                         ui.end_row();
                     }
@@ -10899,7 +10935,7 @@ impl OxideMergeApp {
             d.commits.clear();
         }
         let (mut keep, mut go) = (true, false);
-        let modal = egui::Modal::new(egui::Id::unique("git_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("git_dialog")).show(ctx, |ui| {
             ui.set_width(560.0);
             if widgets::dialog_title(ui, &plain(tr("menu.git_compare"))) {
                 keep = false;
@@ -12722,7 +12758,7 @@ impl OxideMergeApp {
         for f in &self.named_filters {
             filters.push(format!("{FLT_PREFIX}{}", f.name));
         }
-        let modal = egui::Modal::new(egui::Id::unique("open_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("open_dialog")).show(ctx, |ui| {
             ui.set_width(660.0);
             let p = pal(ui);
             if widgets::dialog_title(ui, tr("dlg.open")) {
@@ -13124,11 +13160,12 @@ impl OxideMergeApp {
         } else {
             "options_dialog"
         };
-        let modal = egui::Modal::new(egui::Id::unique(id)).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique(id)).show(ctx, |ui| {
             let viewport = ctx.content_rect();
-            let width = (viewport.width() - 32.0).clamp(1.0, 780.0);
+            let frame = widgets::dialog_chrome(ctx);
+            let width = (viewport.width() - 20.0 - frame.x).clamp(1.0, 780.0);
             // Room for the title and the buttons, which grow with the interface font.
-            let chrome = 120.0 + 2.5 * theme::grow();
+            let chrome = 108.0 + frame.y + 2.5 * theme::grow();
             ui.set_width(width);
             if editing_theme {
                 leave = widgets::dialog_title(ui, tr("theme.editor"));
@@ -13163,7 +13200,7 @@ impl OxideMergeApp {
                 leave = true;
             }
             ui.horizontal_top(|ui| {
-                let nav_width = (width * 0.245).min(190.0);
+                let nav_width = (width * 0.245).min(190.0).round();
                 ui.vertical(|ui| {
                     ui.set_width(nav_width);
                     widgets::search_edit(ui, &mut d.search, tr("opt.search"), nav_width);
@@ -13272,7 +13309,8 @@ impl OxideMergeApp {
                                             .on_hover_text(tr("theme.kde_tip"));
                                     }
                                     font_settings(ui, c);
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut c.tab_size, 1..=16)
                                             .text(tr("opt.tab_size")),
                                     );
@@ -13432,26 +13470,31 @@ impl OxideMergeApp {
                                     )
                                     .on_hover_text(tr("opt.structured_equal_hint"))
                                     .on_disabled_hover_text(tr("opt.structured_equal_hint"));
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut f.time_tolerance_secs, 0..=10)
                                             .text(tr("opt.time_tolerance")),
                                     );
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut f.threads, 0..=32)
                                             .text(tr("opt.threads")),
                                     );
                                 }
                                 OptTab::Media => {
                                     let c = &mut d.cfg;
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut c.image_threshold, 0..=255)
                                             .text(tr("img.threshold")),
                                     );
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut c.image_block, 1..=128)
                                             .text(tr("img.block_size")),
                                     );
-                                    ui.add(
+                                    widgets::slider(
+                                        ui,
                                         egui::Slider::new(&mut c.binary_bytes_per_line, 4..=64)
                                             .text(tr("opt.bytes_per_line")),
                                     );
@@ -13550,7 +13593,9 @@ impl OxideMergeApp {
                             light_colors: std::mem::take(&mut d.cfg.light_colors),
                             dark_colors: std::mem::take(&mut d.cfg.dark_colors),
                             previous_theme: d.cfg.previous_theme.take(),
-                            migrated_accessible_kde: d.cfg.migrated_accessible_kde,
+                            // KDE colors go off with the defaults: turned on again, they are
+                            // the scheme's own, without the migrated diff colors over them.
+                            migrated_accessible_kde: false,
                             recent_paths: std::mem::take(&mut d.cfg.recent_paths),
                             recent_compares: std::mem::take(&mut d.cfg.recent_compares),
                             recent_remotes: std::mem::take(&mut d.cfg.recent_remotes),
@@ -13640,11 +13685,15 @@ impl OxideMergeApp {
         let default_filter = Config::default().filter;
         let can_clear = self.cfg.filter != default_filter
             || matches!(self.tabs.get(self.active).map(|t| t.content.view()), Some(Content::Folder(v)) if v.filter_spec != default_filter);
-        egui::Window::new(tr("menu.filters"))
-            .open(&mut open)
+        let title = tr("menu.filters").trim_end_matches(['.', '…']);
+        widgets::dialog_window(ctx, title)
             .default_width(560.0)
+            .resizable(false)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ctx, |ui| {
+                if widgets::dialog_title(ui, title) {
+                    open = false;
+                }
                 ui.label(tr("filters.hint"));
                 ui.separator();
                 egui::Grid::new("filters_grid")
@@ -13742,7 +13791,7 @@ impl OxideMergeApp {
         };
         let mut keep = true;
         let mut go = false;
-        let modal = egui::Modal::new(egui::Id::unique("patch_dialog")).show(ctx, |ui| {
+        let modal = widgets::modal(ctx, egui::Id::unique("patch_dialog")).show(ctx, |ui| {
             ui.set_width(520.0);
             if widgets::dialog_title(ui, tr("menu.patch").trim_end_matches(['.', '…'])) {
                 keep = false;
@@ -13781,7 +13830,7 @@ impl OxideMergeApp {
                     );
                     ui.end_row();
                     ui.label(tr("patch.context_lines"));
-                    ui.add(egui::Slider::new(&mut d.context, 0..=20));
+                    widgets::slider(ui, egui::Slider::new(&mut d.context, 0..=20));
                     ui.end_row();
                 });
             widgets::dialog_footer(ui, |ui| {
@@ -13876,9 +13925,9 @@ impl OxideMergeApp {
                 };
                 let title = self.tabs.get(i).map(|t| t.title()).unwrap_or_default();
                 let mut action = 0;
-                let modal = egui::Modal::new(egui::Id::unique("close_tab")).show(ctx, |ui| {
+                let modal = widgets::modal(ctx, egui::Id::unique("close_tab")).show(ctx, |ui| {
                     ui.set_min_width(420.0);
-                    ui.heading(tr("dlg.unsaved"));
+                    widgets::dialog_heading(ui, tr("dlg.unsaved"));
                     ui.label(trf("msg.save_changes", &[("name", title)]));
                     widgets::dialog_footer(ui, |ui| {
                         if widgets::primary_button(ui, tr("btn.save")).clicked() {
@@ -13942,9 +13991,9 @@ impl OxideMergeApp {
             }
             Prompt::Exit => {
                 let mut action = 0;
-                let modal = egui::Modal::new(egui::Id::unique("exit")).show(ctx, |ui| {
+                let modal = widgets::modal(ctx, egui::Id::unique("exit")).show(ctx, |ui| {
                     ui.set_min_width(420.0);
-                    ui.heading(tr("dlg.unsaved"));
+                    widgets::dialog_heading(ui, tr("dlg.unsaved"));
                     ui.label(tr("msg.exit_unsaved"));
                     widgets::dialog_footer(ui, |ui| {
                         if widgets::primary_button(ui, tr("btn.save_all")).clicked() {
@@ -14455,29 +14504,28 @@ impl eframe::App for OxideMergeApp {
             Some((_, Some(kde))) => Some(kde),
             _ => None,
         };
-        let light = kde
-            .and_then(|k| k.light.as_ref())
-            .unwrap_or(&shown.light_colors);
-        let dark = kde
-            .and_then(|k| k.dark.as_ref())
-            .unwrap_or(&shown.dark_colors);
-        let overlay = |base: &crate::ui::theme_file::CustomTheme,
-                       migrated: &crate::ui::theme_file::CustomTheme| {
-            let mut result = base.clone();
-            result.diff.extend(migrated.diff.clone());
-            for key in ["success", "danger"] {
-                if let Some(color) = migrated.ui.get(key) {
-                    result.ui.insert(key.to_owned(), color.clone());
-                }
-            }
-            result
+        let overlaid = shown.kde_colors && shown.migrated_accessible_kde && kde.is_some();
+        let stamp = self.kde.as_ref().map(|(when, _)| *when);
+        if overlaid
+            && !self.kde_overlay.as_ref().is_some_and(|o| {
+                o.stamp == stamp && o.own.0 == shown.light_colors && o.own.1 == shown.dark_colors
+            })
+        {
+            let (light, dark) = theme_import::shown_themes(shown, kde);
+            self.kde_overlay = Some(KdeOverlay {
+                stamp,
+                own: (shown.light_colors.clone(), shown.dark_colors.clone()),
+                shown: (light.into_owned(), dark.into_owned()),
+            });
+        }
+        let (light, dark) = match self.kde_overlay.as_ref().filter(|_| overlaid) {
+            Some(o) => (
+                std::borrow::Cow::Borrowed(&o.shown.0),
+                std::borrow::Cow::Borrowed(&o.shown.1),
+            ),
+            None => theme_import::shown_themes(shown, kde),
         };
-        let light_overlay = (shown.migrated_accessible_kde && kde.is_some())
-            .then(|| overlay(light, &shown.light_colors));
-        let dark_overlay = (shown.migrated_accessible_kde && kde.is_some())
-            .then(|| overlay(dark, &shown.dark_colors));
-        let light = light_overlay.as_ref().unwrap_or(light);
-        let dark = dark_overlay.as_ref().unwrap_or(dark);
+        let (light, dark) = (light.as_ref(), dark.as_ref());
         let colors_changed = self
             .applied_colors
             .as_ref()

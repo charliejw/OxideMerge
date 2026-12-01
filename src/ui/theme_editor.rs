@@ -161,7 +161,12 @@ impl ThemeEditor {
             note(ui, Icon::Warning, tr("theme.kde_note"), pal(ui).warning);
         }
         if cfg.high_contrast {
-            note(ui, Icon::Warning, tr("opt.high_contrast"), pal(ui).warning);
+            note(
+                ui,
+                Icon::Warning,
+                tr("theme.high_contrast_note"),
+                pal(ui).warning,
+            );
         }
         ui.add_space(4.0);
         let preview_open = self
@@ -1183,6 +1188,10 @@ mod tests {
         );
     }
 
+    /// How many of [`PRESETS`], first in the list, are accessible diff colors: they set no
+    /// syntax colors, keeping the built-in ones.
+    const ACCESSIBLE_PRESETS: usize = 2;
+
     #[test]
     fn every_ready_made_theme_loads_both_appearances() {
         for (i, (name, text)) in PRESETS.iter().enumerate() {
@@ -1196,9 +1205,18 @@ mod tests {
             let (error, message) = editor.load_preset(&mut cfg, i);
             assert!(!error && message.contains(name), "{message}");
             assert!(!cfg.light_colors.is_default() && !cfg.dark_colors.is_default());
-            // Each changes the diff colors, not only the interface's.
+            // The accessible ones change the diff colors and keep the built-in syntax colors;
+            // the others change the code's colors too, not only the interface's.
             for t in [&cfg.light_colors, &cfg.dark_colors] {
-                assert!(!t.diff.is_empty(), "{name}: no diff colors");
+                if i < ACCESSIBLE_PRESETS {
+                    assert!(!t.diff.is_empty(), "{name}: no diff colors");
+                } else {
+                    assert!(
+                        t.syntax.len() >= 20,
+                        "{name}: {} syntax colors",
+                        t.syntax.len()
+                    );
+                }
             }
             assert!(!cfg.kde_colors);
         }

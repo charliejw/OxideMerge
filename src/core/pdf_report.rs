@@ -163,6 +163,13 @@ const TAB: usize = 4;
 type Color = (u8, u8, u8);
 const BLACK: Color = (0x1d, 0x23, 0x30);
 const DIM: Color = (0x66, 0x70, 0x85);
+/// Identical, different, unique and error files, without a theme.
+const DEFAULT_STATUS: [Color; 4] = [
+    (0x16, 0xa3, 0x4a),
+    (0xd9, 0x77, 0x06),
+    (0x7c, 0x3a, 0xed),
+    (0xdc, 0x26, 0x26),
+];
 /// The report's accent, for the footer link.
 const LINK: Color = (0x5b, 0x6c, 0xff);
 const RULE: Color = (0xd9, 0xdd, 0xe4);
@@ -224,12 +231,7 @@ impl Palette {
                     rgb(c.conflict_bar),
                 ),
                 ign: (background(c.ignored), background(c.ignored), DIM),
-                status: [
-                    (0x00, 0x72, 0xb2),
-                    (0xd5, 0x5e, 0x00),
-                    (0x7b, 0x5b, 0xc4),
-                    (0xa8, 0x00, 0x60),
-                ],
+                status: Self::themed_status(&c.ui),
             };
         }
         let (add, del, chg, conf) = (
@@ -244,13 +246,35 @@ impl Palette {
             chg,
             conf,
             ign: ((0xee, 0xf0, 0xfb), (0xd8, 0xdc, 0xf5), (0x5b, 0x6c, 0xff)),
-            status: [
-                (0x16, 0xa3, 0x4a),
-                (0xd9, 0x77, 0x06),
-                (0x7c, 0x3a, 0xed),
-                (0xdc, 0x26, 0x26),
-            ],
+            status: DEFAULT_STATUS,
         }
+    }
+
+    /// Identical, different, unique and error in the theme's colors, as the folder view shows
+    /// them (success, warning, accent, danger), dark enough to read on the white page. A color
+    /// the theme gives two statuses falls back to the default one of the later status.
+    fn themed_status(ui: &crate::ui::theme::Palette) -> [Color; 4] {
+        let on_page = |c: egui::Color32| {
+            let c = crate::ui::theme::readable(
+                egui::Color32::from_rgb(c.r(), c.g(), c.b()),
+                egui::Color32::WHITE,
+                egui::Color32::from_rgb(BLACK.0, BLACK.1, BLACK.2),
+                3.0,
+            );
+            (c.r(), c.g(), c.b())
+        };
+        let mut status = [
+            on_page(ui.success),
+            on_page(ui.warning),
+            on_page(ui.accent),
+            on_page(ui.danger),
+        ];
+        for i in 1..status.len() {
+            if status[..i].contains(&status[i]) {
+                status[i] = DEFAULT_STATUS[i];
+            }
+        }
+        status
     }
 
     /// Background, word background, sign color and sign of a cell of `class` (see
@@ -2924,6 +2948,33 @@ mod tests {
                 palette.del.0,
                 (colors.removed.r(), colors.removed.g(), colors.removed.b())
             );
+        }
+    }
+
+    #[test]
+    fn pdf_statuses_follow_the_theme_and_stay_default_without_one() {
+        // A theme that changes only the surface keeps the program's green for identical files.
+        let mut theme = crate::ui::theme_file::CustomTheme::default();
+        theme.ui.insert("surface".into(), "#FAFAFA".into());
+        let green = crate::ui::theme::custom_colors(false, &theme).ui.success;
+        assert_eq!(
+            Palette::new(Some(&theme)).status[0],
+            (green.r(), green.g(), green.b())
+        );
+        assert_eq!(Palette::new(None).status, DEFAULT_STATUS);
+        // A theme's own success and danger colors mark identical and error files.
+        theme.ui.insert("success".into(), "#0072B2".into());
+        theme.ui.insert("danger".into(), "#D55E00".into());
+        let status = Palette::new(Some(&theme)).status;
+        assert_eq!(status[0], (0x00, 0x72, 0xb2));
+        assert_eq!(status[3], (0xd5, 0x5e, 0x00));
+        // Each is readable as a dot and a count on the white page.
+        for c in status {
+            let ratio = crate::ui::theme::contrast_ratio(
+                egui::Color32::WHITE,
+                egui::Color32::from_rgb(c.0, c.1, c.2),
+            );
+            assert!(ratio >= 3.0, "{c:?}: {ratio:.2}:1");
         }
     }
 

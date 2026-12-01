@@ -1089,6 +1089,7 @@
   "theme.appearance": "Appearance",
   "theme.name": "Name",
   "theme.name_hint": "Untitled theme",
+  "theme.high_contrast_note": "High contrast is on: it changes some colors over the ones set here.",
   "theme.section_ui": "Interface",
   "theme.section_diff": "Compare views",
   "theme.section_syntax": "Syntax",

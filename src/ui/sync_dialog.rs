@@ -243,9 +243,10 @@ impl SyncDialog {
         let mut action: Option<Step> = None;
         // No way out while files are being changed: only stopping, in the footer.
         let busy = self.busy();
-        egui::Modal::new(self.id.with("sync")).show(ui.ctx(), |ui| {
+        widgets::modal(ui.ctx(), self.id.with("sync")).show(ui.ctx(), |ui| {
             // No wider than a narrow window has room for.
-            let room = (ui.ctx().content_rect().width() - 48.0).max(240.0);
+            let frame = widgets::dialog_chrome(ui.ctx());
+            let room = (ui.ctx().content_rect().width() - 36.0 - frame.x).max(240.0);
             ui.set_min_width(560.0_f32.min(room));
             ui.set_max_width(760.0_f32.min(room));
             let pal = widgets::pal(ui);
@@ -1351,7 +1352,7 @@ impl Recovery {
     /// Shown by itself, as at startup; whether to keep showing it.
     pub fn show(&mut self, ctx: &egui::Context) -> bool {
         let mut keep = true;
-        egui::Modal::new(egui::Id::unique("sync_recovery")).show(ctx, |ui| {
+        widgets::modal(ctx, egui::Id::unique("sync_recovery")).show(ctx, |ui| {
             ui.set_min_width(480.0);
             ui.set_max_width(640.0);
             title(ui);
