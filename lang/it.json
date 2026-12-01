@@ -845,6 +845,7 @@
   "palette.title": "Riquadro comandi",
   "patch.context": "Contestuale",
   "patch.context_lines": "Righe di contesto",
+  "patch.format": "Formato",
   "patch.normal": "Normale",
   "patch.output": "File di output",
   "patch.unified": "Unificato",

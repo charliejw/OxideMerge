@@ -845,6 +845,7 @@
   "palette.title": "Befehlspalette",
   "patch.context": "Kontext",
   "patch.context_lines": "Kontextzeilen",
+  "patch.format": "Format",
   "patch.normal": "Normal",
   "patch.output": "Ausgabedatei",
   "patch.unified": "Unified",

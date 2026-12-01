@@ -821,12 +821,15 @@ fn color_button(ui: &mut egui::Ui, c: &mut [u8; 4]) -> egui::Response {
             painter.rect_filled(half, radius_right, Color32::from_gray(153));
         }
         painter.rect_filled(rect, radius, color);
-        painter.rect_stroke(
-            rect,
-            radius,
-            (1.0, visuals.bg_fill),
-            egui::StrokeKind::Inside,
-        );
+        // An outline that shows on a white or black row too, so a swatch of the row's own
+        // color still looks like a button; darker while hovered or open.
+        let p = pal(ui);
+        let edge = if open || response.hovered() {
+            p.text_dim
+        } else {
+            p.border_strong
+        };
+        painter.rect_stroke(rect, radius, (1.0, edge), egui::StrokeKind::Inside);
     }
     // The hue and saturation are kept while the color is gray or black, as egui's picker keeps
     // them, so its sliders don't jump back.

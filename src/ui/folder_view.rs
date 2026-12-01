@@ -4184,9 +4184,9 @@ impl FolderView {
                         .selectable_value(&mut self.review_filter, Some(state), tr(state.key()))
                         .changed();
                 }
-                changed |= ui
-                    .checkbox(&mut self.review_stale_only, tr("workspace.stale"))
-                    .changed();
+                changed |=
+                    widgets::checkbox(ui, &mut self.review_stale_only, tr("workspace.stale"))
+                        .changed();
                 if changed {
                     self.view_key = None;
                     self.list_gen += 1;

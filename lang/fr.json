@@ -845,6 +845,7 @@
   "palette.title": "Palette de commandes",
   "patch.context": "Contexte",
   "patch.context_lines": "Lignes de contexte",
+  "patch.format": "Format",
   "patch.normal": "Normal",
   "patch.output": "Fichier de sortie",
   "patch.unified": "Unifié",

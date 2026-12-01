@@ -162,9 +162,8 @@ impl BaselinePanel {
                     }
                 });
             }
-            changed |= ui
-                .checkbox(&mut self.impact_enabled, tr("impact.title"))
-                .changed();
+            changed |=
+                widgets::checkbox(ui, &mut self.impact_enabled, tr("impact.title")).changed();
             ui.horizontal(|ui| {
                 ui.label(tr("baseline.important"));
                 changed |= ui.text_edit_singleline(&mut self.important).changed();
@@ -285,7 +284,7 @@ impl BaselinePanel {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.changes_only, tr("baseline.changes_only"));
+                    widgets::checkbox(ui, &mut self.changes_only, tr("baseline.changes_only"));
                     if ui.button(tr("analysis.export")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_file_name("release.json")

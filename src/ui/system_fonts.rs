@@ -312,20 +312,43 @@ fn detect() -> (SystemFont, SystemFont) {
     (SystemFont::new("System Font", "San Francisco", 13.0), code)
 }
 
+/// Windows' message font size by default, in points: the size of classic Win32 dialogs.
+#[cfg(any(test, windows))]
+const WINDOWS_MESSAGE_PT: f32 = 9.0;
+
+/// The interface size on Windows by default, in points: a little above Fluent's 14px body
+/// text, which modern Windows apps use, rather than the 9pt of classic dialogs; egui's text,
+/// unhinted, reads smaller than Windows' own at the same size.
+#[cfg(any(test, windows))]
+const WINDOWS_UI_PT: f32 = 11.0;
+
+/// The code size on Windows, in points, as Notepad's Consolas.
+#[cfg(all(not(test), windows))]
+const WINDOWS_CODE_PT: f32 = 11.0;
+
+/// The interface size for a Windows message font of `message_pt`: [`WINDOWS_UI_PT`] at the
+/// default, and larger or smaller in proportion when the message font was changed.
+#[cfg(any(test, windows))]
+fn windows_ui_size(message_pt: f32) -> f32 {
+    (message_pt * WINDOWS_UI_PT / WINDOWS_MESSAGE_PT * 2.0).round() / 2.0
+}
+
 #[cfg(all(not(test), windows))]
 fn detect() -> (SystemFont, SystemFont) {
-    let ui = windows_message_font().unwrap_or_else(|| SystemFont::named("Segoe UI", 9.0));
+    let ui = windows_message_font()
+        .map(|f| SystemFont::named(&f.family, windows_ui_size(f.size)))
+        .unwrap_or_else(|| SystemFont::named("Segoe UI", WINDOWS_UI_PT));
     let code = ["Cascadia Mono", "Consolas"]
         .into_iter()
         .find(|f| has_family(f))
         .map_or_else(
-            || SystemFont::new("", "Consolas", 10.0),
-            |f| SystemFont::named(f, 10.0),
+            || SystemFont::new("", "Consolas", WINDOWS_CODE_PT),
+            |f| SystemFont::named(f, WINDOWS_CODE_PT),
         );
     (ui, code)
 }
 
-/// The message font of the system, as dialogs use it.
+/// The message font of the system, as dialogs use it, at its own size.
 #[cfg(all(not(test), windows))]
 fn windows_message_font() -> Option<SystemFont> {
     use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -350,7 +373,7 @@ fn windows_message_font() -> Option<SystemFont> {
     // A negative height is the em height in pixels; a positive one is the cell height, with the
     // internal leading, which only the font's metrics would tell: the default size then.
     if font.lfHeight >= 0 {
-        return (!family.is_empty()).then(|| SystemFont::named(&family, 9.0));
+        return (!family.is_empty()).then(|| SystemFont::named(&family, WINDOWS_MESSAGE_PT));
     }
     // SAFETY: takes no arguments and only reads the system DPI.
     let dpi = unsafe { GetDpiForSystem() }.max(1) as f32;
@@ -658,6 +681,15 @@ mod tests {
         assert_eq!(f.family, "Fira Sans Condensed");
         assert!(pango_font("''", none).is_none());
         assert!(pango_font("'Cantarell'", none).is_none());
+    }
+
+    #[test]
+    fn windows_interface_text_follows_fluent_body_size() {
+        // The default 9pt message font gives the default interface size.
+        assert_eq!(windows_ui_size(WINDOWS_MESSAGE_PT), WINDOWS_UI_PT);
+        // A larger message font grows the interface in proportion, by half points.
+        assert_eq!(windows_ui_size(12.0), 14.5);
+        assert_eq!(windows_ui_size(18.0), 22.0);
     }
 
     #[test]

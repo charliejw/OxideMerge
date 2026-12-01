@@ -62,24 +62,18 @@ fn body(ui: &mut egui::Ui) {
     let build = env!("OXIDEMERGE_BUILD_ID");
     let date = env!("OXIDEMERGE_BUILD_DATE");
     let shown = build_label(date, build);
-    let mut title = egui::text::LayoutJob::default();
-    let parts = [
-        RichText::new(format!("OxideMerge {}  ", env!("CARGO_PKG_VERSION")))
+    ui.label(
+        RichText::new(format!("OxideMerge {}", env!("CARGO_PKG_VERSION")))
             .font(theme::semibold(theme::size::display()))
             .color(p.text),
-        RichText::new(format!("({})", trf("about.build", &[("date", shown)])))
-            .size(theme::size::subtitle())
+    );
+    // On a line of its own: a build with its commit is too long to sit beside the name
+    // without wrapping under it.
+    ui.label(
+        RichText::new(trf("about.build", &[("date", shown)]))
+            .size(theme::size::caption())
             .color(p.text_dim),
-    ];
-    for part in parts {
-        part.append_to(
-            &mut title,
-            ui.style(),
-            egui::FontSelection::Default,
-            egui::Align::BOTTOM,
-        );
-    }
-    ui.label(title);
+    );
     ui.add_space(2.0);
     ui.add(
         egui::Label::new(

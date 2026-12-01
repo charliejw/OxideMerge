@@ -845,6 +845,7 @@
   "palette.title": "コマンドパレット",
   "patch.context": "コンテキスト",
   "patch.context_lines": "コンテキスト行数",
+  "patch.format": "形式",
   "patch.normal": "通常",
   "patch.output": "出力ファイル",
   "patch.unified": "ユニファイド",

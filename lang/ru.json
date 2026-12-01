@@ -845,6 +845,7 @@
   "palette.title": "Палитра команд",
   "patch.context": "Контекстный",
   "patch.context_lines": "Строк контекста",
+  "patch.format": "Формат",
   "patch.normal": "Обычный",
   "patch.output": "Выходной файл",
   "patch.unified": "Унифицированный",

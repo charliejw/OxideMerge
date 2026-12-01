@@ -171,14 +171,25 @@ impl SaveJob {
                     ui.label(tr("job.kind"));
                     ui.vertical(|ui| {
                         let before = self.kind;
-                        ui.radio_value(&mut self.kind, SaveKind::Compare, tr("job.kind_compare"));
+                        widgets::radio_value(
+                            ui,
+                            &mut self.kind,
+                            SaveKind::Compare,
+                            tr("job.kind_compare"),
+                        );
                         ui.add_enabled_ui(self.two_sides(), |ui| {
-                            ui.radio_value(
+                            widgets::radio_value(
+                                ui,
                                 &mut self.kind,
                                 SaveKind::SyncPlan,
                                 tr("job.kind_sync_plan"),
                             );
-                            ui.radio_value(&mut self.kind, SaveKind::Sync, tr("job.kind_sync"));
+                            widgets::radio_value(
+                                ui,
+                                &mut self.kind,
+                                SaveKind::Sync,
+                                tr("job.kind_sync"),
+                            );
                         });
                         if before != self.kind {
                             self.suggest_output(before);
@@ -210,27 +221,37 @@ impl SaveJob {
                     if self.kind != SaveKind::Compare {
                         ui.label(tr("job.direction"));
                         ui.horizontal(|ui| {
-                            ui.radio_value(&mut self.reverse, false, tr("job.left_to_right"));
-                            ui.radio_value(&mut self.reverse, true, tr("job.right_to_left"));
+                            widgets::radio_value(
+                                ui,
+                                &mut self.reverse,
+                                false,
+                                tr("job.left_to_right"),
+                            );
+                            widgets::radio_value(
+                                ui,
+                                &mut self.reverse,
+                                true,
+                                tr("job.right_to_left"),
+                            );
                         });
                         ui.end_row();
                         ui.label(tr("job.mode"));
                         ui.vertical(|ui| {
-                            ui.radio_value(&mut self.update, false, tr("job.mirror"));
-                            ui.radio_value(&mut self.update, true, tr("job.update"));
+                            widgets::radio_value(ui, &mut self.update, false, tr("job.mirror"));
+                            widgets::radio_value(ui, &mut self.update, true, tr("job.update"));
                         });
                         ui.end_row();
                     }
                 });
             ui.add_space(4.0);
-            ui.checkbox(&mut self.relative, tr("job.relative"));
+            widgets::checkbox(ui, &mut self.relative, tr("job.relative"));
             if self.kind != SaveKind::Compare && cfg!(unix) {
-                ui.checkbox(&mut self.copy_links, tr("folder_sync.copy_links"))
+                widgets::checkbox(ui, &mut self.copy_links, tr("folder_sync.copy_links"))
                     .on_hover_text(tr("folder_sync.copy_links_tip"));
             }
             if self.kind == SaveKind::Sync {
                 if !self.update {
-                    ui.checkbox(&mut self.allow_large_deletion, tr("job.large_deletion"));
+                    widgets::checkbox(ui, &mut self.allow_large_deletion, tr("job.large_deletion"));
                 }
                 ui.label(RichText::new(tr("job.sync_note")).color(pal.warning));
             }

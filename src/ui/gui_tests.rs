@@ -941,6 +941,23 @@ fn closing_a_dialog_gives_the_focus_back_to_what_opened_it() {
     }
 }
 
+/// Escape in the Filters dialog closes the dialog, and leaves the compare behind it open.
+#[test]
+fn escape_closes_the_filters_dialog_and_not_the_tab_behind_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, &[("left/a.txt", "one\n"), ("right/a.txt", "two\n")]);
+    let roots = [d.join("left"), d.join("right")];
+    let mut gui = Gui::start("filters_escape", compare_folders(&roots));
+    gui.wait_until("the compare", |g| !g.busy());
+    gui.app.filters_dlg = true;
+    gui.frames(2);
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.frames(2);
+    assert!(!gui.app.filters_dlg, "Escape closes the dialog");
+    assert_eq!(gui.app.tabs.len(), 1, "the compare stays open");
+}
+
 /// A snapshot left behind by a program that did not close normally comes back on *Restore*:
 /// the comparison opens with its unsaved edit in its side, still unsaved, the files untouched,
 /// and a file changed since is named.

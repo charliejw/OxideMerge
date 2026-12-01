@@ -480,9 +480,9 @@ impl RemoteFolder {
                 refresh |=
                     filter.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 ui.add_space(6.0);
-                refresh |= ui
-                    .checkbox(&mut self.options.recursive, tr("label.recursive"))
-                    .changed();
+                refresh |=
+                    widgets::checkbox(ui, &mut self.options.recursive, tr("label.recursive"))
+                        .changed();
                 ui.add_space(6.0);
                 let label = self.method.key();
                 egui::ComboBox::from_id_salt("remote_contents_method")

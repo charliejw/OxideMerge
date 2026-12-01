@@ -845,6 +845,7 @@
   "palette.title": "命令面板",
   "patch.context": "上下文",
   "patch.context_lines": "上下文行数",
+  "patch.format": "格式",
   "patch.normal": "普通",
   "patch.output": "输出文件",
   "patch.unified": "统一",

@@ -1344,8 +1344,7 @@ impl BinaryView {
             });
         });
         widgets::toolbar(ui, |ui| {
-            if ui
-                .checkbox(&mut self.detect_moved, tr("binary.moved_blocks"))
+            if widgets::checkbox(ui, &mut self.detect_moved, tr("binary.moved_blocks"))
                 .on_hover_text(tr("binary.moved_hint"))
                 .changed()
             {

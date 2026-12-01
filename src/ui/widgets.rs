@@ -109,7 +109,16 @@ fn paint_button(
     enabled: bool,
 ) -> Response {
     let p = pal(ui);
+    // A button in a disabled part of a dialog is drawn as a disabled one, in the colors meant
+    // for it, rather than faded by egui, which left pale text on a pale accent.
+    let enabled = enabled && ui.is_enabled();
+    let mut painter = ui.painter().clone();
+    if !enabled {
+        painter.set_opacity(1.0);
+    }
     let fg = match look {
+        // On the gray of a disabled call to action, dimmed text that can still be read.
+        Look::Primary if !enabled => p.text_dim,
         _ if !enabled => p.text_disabled,
         Look::Primary => p.on_accent,
         Look::Toggle(true) => p.accent,
@@ -148,8 +157,9 @@ fn paint_button(
         let pressed = enabled && resp.is_pointer_button_down_on();
         let (fill, stroke) = match look {
             Look::Primary => (
+                // Gray rather than a faded accent, which left pale text on pale blue.
                 if !enabled {
-                    p.accent.gamma_multiply(0.45)
+                    p.control_active
                 } else if pressed {
                     p.accent_pressed
                 } else if hovered {
@@ -192,7 +202,7 @@ fn paint_button(
             _ if hovered => (p.control_hover, Stroke::NONE),
             _ => (Color32::TRANSPARENT, Stroke::NONE),
         };
-        ui.painter().rect(
+        painter.rect(
             rect,
             CornerRadius::same(theme::radius::MD),
             fill,
@@ -205,11 +215,11 @@ fn paint_button(
                 egui::pos2(left + ICON_SIZE / 2.0, rect.center().y),
                 Vec2::splat(ICON_SIZE),
             );
-            icons::paint(ui.painter(), r, icon, fg);
+            icons::paint(&painter, r, icon, fg);
         }
         if !text.is_empty() {
             let pos = egui::pos2(left + icon_w, rect.center().y - galley.size().y / 2.0);
-            ui.painter().galley(pos, galley, fg);
+            painter.galley(pos, galley, fg);
         }
         focus_ring(ui, &resp, rect, theme::radius::MD);
     }
@@ -218,6 +228,50 @@ fn paint_button(
     } else {
         resp
     }
+}
+
+/// The outline of an unchecked checkbox or radio button: about 3:1 against its fill, as
+/// boundaries of controls need, where the border of other controls is barely there.
+pub fn mark_outline(p: &Palette) -> Color32 {
+    p.border_strong.lerp_to_gamma(p.text_dim, 0.7)
+}
+
+/// Runs `add` with checkboxes and radio buttons outlined by [`mark_outline`], darker on hover.
+/// The style is changed and put back around `add`, rather than in a child `Ui`, which would lay
+/// out differently in a grid's cell.
+pub fn with_marks<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let p = pal(ui);
+    let before = (
+        ui.visuals().widgets.inactive.bg_stroke,
+        ui.visuals().widgets.hovered.bg_stroke,
+    );
+    let w = &mut ui.visuals_mut().widgets;
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, mark_outline(&p));
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, p.text_dim);
+    let out = add(ui);
+    let w = &mut ui.visuals_mut().widgets;
+    (w.inactive.bg_stroke, w.hovered.bg_stroke) = before;
+    out
+}
+
+/// [`Ui::checkbox`] with a visible outline (see [`with_marks`]).
+pub fn checkbox(ui: &mut Ui, checked: &mut bool, text: impl Into<egui::WidgetText>) -> Response {
+    with_marks(ui, |ui| ui.checkbox(checked, text))
+}
+
+/// [`Ui::radio`] with a visible outline (see [`with_marks`]).
+pub fn radio(ui: &mut Ui, selected: bool, text: impl Into<egui::WidgetText>) -> Response {
+    with_marks(ui, |ui| ui.radio(selected, text))
+}
+
+/// [`Ui::radio_value`] with a visible outline (see [`with_marks`]).
+pub fn radio_value<V: PartialEq>(
+    ui: &mut Ui,
+    current: &mut V,
+    alternative: V,
+    text: impl Into<egui::WidgetText>,
+) -> Response {
+    with_marks(ui, |ui| ui.radio_value(current, alternative, text))
 }
 
 /// Non-interactive icon in the flow of a layout, for example before a label.

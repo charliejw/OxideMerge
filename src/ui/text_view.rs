@@ -9145,7 +9145,7 @@ impl TextView {
                             .collect();
                         for key in listed.into_iter().chain(missing) {
                             let mut on = self.table_match.keys.contains(&key);
-                            if ui.checkbox(&mut on, key_label(&key, &names)).changed() {
+                            if widgets::checkbox(ui, &mut on, key_label(&key, &names)).changed() {
                                 if on {
                                     self.table_match.keys.push(key);
                                 } else if self.table_match.keys.len() > 1 {
@@ -9164,7 +9164,7 @@ impl TextView {
                 )
                 .ui(ui, |ui| {
                     let mut header = self.table_match.header;
-                    if ui.checkbox(&mut header, tr("table.header_row")).changed() {
+                    if widgets::checkbox(ui, &mut header, tr("table.header_row")).changed() {
                         self.table_match.header = header;
                         self.table_match.keys = self
                             .table_match
@@ -9186,20 +9186,26 @@ impl TextView {
                     ui.separator();
                     ui.label(tr("table.columns_by"));
                     let columns = &mut self.table_match.columns;
-                    ui.radio_value(
+                    widgets::radio_value(
+                        ui,
                         columns,
                         table_match::ColumnPolicy::Position,
                         tr("table.columns_position"),
                     );
                     ui.add_enabled_ui(header, |ui| {
-                        ui.radio_value(
+                        widgets::radio_value(
+                            ui,
                             columns,
                             table_match::ColumnPolicy::Name,
                             tr("table.columns_name"),
                         );
                     });
                     ui.separator();
-                    ui.checkbox(&mut self.table_match.ignore_order, tr("table.ignore_order"));
+                    widgets::checkbox(
+                        ui,
+                        &mut self.table_match.ignore_order,
+                        tr("table.ignore_order"),
+                    );
                     ui.label(tr("table.order"))
                         .on_hover_text(tr("tip.table_order"));
                     let order = &mut self.table_match.order;
@@ -9208,7 +9214,7 @@ impl TextView {
                         (table_match::RowOrder::Right, "table.order_right"),
                         (table_match::RowOrder::Key, "table.order_key"),
                     ] {
-                        ui.radio_value(order, o, tr(key));
+                        widgets::radio_value(ui, order, o, tr(key));
                     }
                     ui.separator();
                     ui.horizontal(|ui| {

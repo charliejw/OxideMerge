@@ -376,7 +376,8 @@ impl SyncDialog {
                             );
                         });
                         ui.add_space(theme::space::SM as f32);
-                        ui.checkbox(
+                        widgets::checkbox(
+                            ui,
                             sure,
                             trf("folder_sync.confirm_tick", &[("n", e.deletes.to_string())]),
                         );
@@ -587,8 +588,7 @@ impl SyncDialog {
                     });
                 });
             if cfg!(unix)
-                && ui
-                    .checkbox(&mut self.scope.copy_links, tr("folder_sync.copy_links"))
+                && widgets::checkbox(ui, &mut self.scope.copy_links, tr("folder_sync.copy_links"))
                     .on_hover_text(tr("folder_sync.copy_links_tip"))
                     .changed()
             {

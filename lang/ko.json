@@ -845,6 +845,7 @@
   "palette.title": "명령 팔레트",
   "patch.context": "컨텍스트",
   "patch.context_lines": "컨텍스트 줄 수",
+  "patch.format": "형식",
   "patch.normal": "일반",
   "patch.output": "출력 파일",
   "patch.unified": "통합",

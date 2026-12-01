@@ -1284,7 +1284,7 @@ impl XmlTreeView {
                 widgets::menu_scroll(ui, |ui| {
                     for column in &table.columns {
                         let mut on = !self.collection_hidden.contains(column);
-                        if ui.checkbox(&mut on, column).changed() {
+                        if widgets::checkbox(ui, &mut on, column).changed() {
                             if on {
                                 self.collection_hidden.remove(column);
                             } else {

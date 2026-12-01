@@ -668,10 +668,11 @@ fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            // Room for the size and the reset beside the family, in narrow windows too.
+            // Room for the size and the reset beside the family, in narrow windows too; wide
+            // enough otherwise for names such as "System (Microsoft JhengHei UI)" in full.
             let size_width = font_size_width(ui, system);
             let button = 30.0 + 2.0 * ui.spacing().button_padding.x.min(4.0) + 6.0;
-            let width = (ui.available_width() - size_width - button - 16.0).clamp(90.0, 180.0);
+            let width = (ui.available_width() - size_width - button - 16.0).clamp(90.0, 320.0);
             font_family_pick(ui, id, choice, system, mono, width);
             ui.horizontal(|ui| {
                 ui.scope(|ui| font_size_field(ui, id, choice, system, &range, size_width));
@@ -1189,14 +1190,13 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
         .max_col_width(text_width)
         .striped(true)
         .show(ui, |ui| {
-            if ui.radio(d.cfg.rules.is_empty(), tr("rules.none")).clicked() {
+            if widgets::radio(ui, d.cfg.rules.is_empty(), tr("rules.none")).clicked() {
                 d.cfg.rules.clear();
             }
             ui.end_row();
             for set in &d.rule_sets {
                 let on = rules::picks(&d.cfg.rules, set, &d.rule_sets);
-                if ui
-                    .radio(on, &set.name)
+                if widgets::radio(ui, on, &set.name)
                     .on_hover_text(set.path.display().to_string())
                     .clicked()
                 {
@@ -2074,7 +2074,7 @@ fn remote_advanced(ui: &mut egui::Ui, d: &mut RemoteDialog) {
                     }
                     if d.protocol.is_ftp() {
                         ui.label("");
-                        ui.checkbox(&mut d.active, tr("label.remote_active"))
+                        widgets::checkbox(ui, &mut d.active, tr("label.remote_active"))
                             .on_hover_text(tr("msg.remote_active_hint"));
                         ui.end_row();
                     }
@@ -6380,7 +6380,20 @@ impl OxideMergeApp {
                                     split = true;
                                 }
                                 ui.label(tr("label.remote_port"));
-                                ui.add(egui::TextEdit::singleline(&mut d.port).desired_width(50.0));
+                                // Room for the largest port, 65535, at the interface's size.
+                                let digits = ui
+                                    .painter()
+                                    .layout_no_wrap(
+                                        "65535".into(),
+                                        egui::TextStyle::Body.resolve(ui.style()),
+                                        egui::Color32::PLACEHOLDER,
+                                    )
+                                    .size()
+                                    .x;
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut d.port)
+                                        .desired_width(digits + 24.0),
+                                );
                             });
                             ui.end_row();
                             ui.label(tr("label.remote_user"));
@@ -6518,7 +6531,7 @@ impl OxideMergeApp {
                     ui.add_space(4.0);
                     remote_advanced(ui, &mut d);
                     if d.protocol == remote::Protocol::Sftp {
-                        ui.checkbox(&mut d.list_folder, tr("remote_compare.list_folder"))
+                        widgets::checkbox(ui, &mut d.list_folder, tr("remote_compare.list_folder"))
                             .on_hover_text(tr("remote_compare.list_folder_tip"));
                     }
                     widgets::dialog_footer(ui, |ui| {
@@ -7550,6 +7563,7 @@ impl OxideMergeApp {
             let field = ui.add(
                 egui::TextEdit::singleline(name)
                     .char_limit(MAX_WORKSPACE_NAME)
+                    .desired_width(f32::INFINITY)
                     .hint_text(tr("msg.workspace_name_hint")),
             );
             if *focus {
@@ -11574,7 +11588,7 @@ impl OxideMergeApp {
             check(ui, &mut self.cfg.pdf_letter, tr("menu.pdf_letter"), "");
             submenu(ui, tr("menu.report_detail"), |ui| {
                 for d in ReportDetail::ALL {
-                    ui.radio_value(&mut self.cfg.report_detail, d, d.label())
+                    widgets::radio_value(ui, &mut self.cfg.report_detail, d, d.label())
                         .on_hover_text(crate::core::html_report::limits_text(d));
                 }
             });
@@ -11636,7 +11650,7 @@ impl OxideMergeApp {
         });
         submenu(ui, tr("view.layout"), |ui| {
             for layout in TextLayout::ALL {
-                ui.radio_value(&mut cfg.text_layout, layout, tr(layout.key()));
+                widgets::radio_value(ui, &mut cfg.text_layout, layout, tr(layout.key()));
             }
         });
         ui.separator();
@@ -12175,8 +12189,7 @@ impl OxideMergeApp {
                                 if recovery_on {
                                     ui.separator();
                                     let mut keep = !t.no_recovery;
-                                    if ui
-                                        .checkbox(&mut keep, tr("tab.keep_for_recovery"))
+                                    if widgets::checkbox(ui, &mut keep, tr("tab.keep_for_recovery"))
                                         .on_hover_text(tr("tab.keep_for_recovery_tip"))
                                         .changed()
                                     {
@@ -12874,27 +12887,34 @@ impl OxideMergeApp {
                         .spacing([12.0, 8.0])
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(tr("label.filter")).color(p.text_dim));
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut d.filter)
-                                        .margin(vec2(8.0, 4.0))
-                                        .desired_width(300.0),
-                                );
-                                egui::ComboBox::from_id_salt("open_filters")
-                                    .selected_text("")
-                                    .width(28.0)
-                                    .show_ui(ui, |ui| {
-                                        for f in &filters {
-                                            if ui.selectable_label(d.filter == *f, f).clicked() {
-                                                d.filter = f.clone();
+                            // The filter's field and list button set the width of the lists
+                            // below, for their right edges to line up.
+                            let row_width = ui
+                                .horizontal(|ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut d.filter)
+                                            .margin(vec2(8.0, 4.0))
+                                            .desired_width(300.0),
+                                    );
+                                    egui::ComboBox::from_id_salt("open_filters")
+                                        .selected_text("")
+                                        .width(28.0)
+                                        .show_ui(ui, |ui| {
+                                            for f in &filters {
+                                                if ui.selectable_label(d.filter == *f, f).clicked()
+                                                {
+                                                    d.filter = f.clone();
+                                                }
                                             }
-                                        }
-                                    });
-                            });
+                                        });
+                                })
+                                .response
+                                .rect
+                                .width();
                             ui.end_row();
                             ui.label(egui::RichText::new(tr("label.method")).color(p.text_dim));
                             egui::ComboBox::from_id_salt("open_method")
-                                .width(220.0)
+                                .width(row_width)
                                 .selected_text(tr(d.method.key()))
                                 .show_ui(ui, |ui| {
                                     for m in CompareMethod::ALL {
@@ -12912,7 +12932,7 @@ impl OxideMergeApp {
                                 None => rules::display_name(&d.rules),
                             };
                             egui::ComboBox::from_id_salt("open_rules")
-                                .width(220.0)
+                                .width(row_width)
                                 .selected_text(shown)
                                 .show_ui(ui, |ui| {
                                     if ui
@@ -12948,9 +12968,9 @@ impl OxideMergeApp {
                             ui.end_row();
                             ui.label("");
                             ui.horizontal(|ui| {
-                                ui.checkbox(&mut d.recursive, tr("label.recursive"));
+                                widgets::checkbox(ui, &mut d.recursive, tr("label.recursive"));
                                 ui.add_space(12.0);
-                                ui.checkbox(&mut d.three_way, tr("label.three_way"));
+                                widgets::checkbox(ui, &mut d.three_way, tr("label.three_way"));
                             });
                             ui.end_row();
                         });
@@ -13305,7 +13325,7 @@ impl OxideMergeApp {
                                         }
                                     });
                                     if cfg!(target_os = "linux") || theme_import::kde_available() {
-                                        ui.checkbox(&mut c.kde_colors, tr("theme.kde"))
+                                        widgets::checkbox(ui, &mut c.kde_colors, tr("theme.kde"))
                                             .on_hover_text(tr("theme.kde_tip"));
                                     }
                                     font_settings(ui, c);
@@ -13316,20 +13336,34 @@ impl OxideMergeApp {
                                     );
                                     ui.label(egui::RichText::new(tr("view.layout")).strong());
                                     for layout in TextLayout::ALL {
-                                        ui.radio_value(
+                                        widgets::radio_value(
+                                            ui,
                                             &mut c.text_layout,
                                             layout,
                                             tr(layout.key()),
                                         );
                                     }
                                     ui.small(tr("view.layout_help"));
-                                    ui.checkbox(&mut c.show_line_numbers, tr("view.line_numbers"));
-                                    ui.checkbox(
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.show_line_numbers,
+                                        tr("view.line_numbers"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
                                         &mut c.show_location_pane,
                                         tr("view.location_pane"),
                                     );
-                                    ui.checkbox(&mut c.show_whitespace, tr("view.whitespace"));
-                                    ui.checkbox(&mut c.syntax_highlight, tr("view.syntax"));
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.show_whitespace,
+                                        tr("view.whitespace"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.syntax_highlight,
+                                        tr("view.syntax"),
+                                    );
                                     ui.add_enabled_ui(c.syntax_highlight, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(tr("opt.highlight_limit"));
@@ -13342,50 +13376,106 @@ impl OxideMergeApp {
                                         });
                                     });
                                     ui.label(egui::RichText::new(tr("opt.accessibility")).strong());
-                                    ui.checkbox(&mut c.high_contrast, tr("opt.high_contrast"));
-                                    ui.checkbox(&mut c.reduce_motion, tr("opt.reduce_motion"));
-                                    ui.checkbox(&mut c.compact_density, tr("opt.compact"));
-                                    ui.checkbox(
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.high_contrast,
+                                        tr("opt.high_contrast"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.reduce_motion,
+                                        tr("opt.reduce_motion"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.compact_density,
+                                        tr("opt.compact"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
                                         &mut c.collapse_unchanged,
                                         tr("cmd.collapse_unchanged"),
                                     );
-                                    ui.checkbox(&mut c.word_wrap, tr("cmd.word_wrap"));
-                                    ui.checkbox(&mut c.backup_on_save, tr("opt.backup_on_save"));
-                                    ui.checkbox(&mut c.use_recycle_bin, tr("opt.recycle_bin"));
-                                    ui.checkbox(&mut c.confirm_operations, tr("opt.confirm_ops"));
-                                    ui.checkbox(&mut c.restore_session, tr("opt.restore_session"));
-                                    ui.checkbox(&mut c.recovery, tr("opt.recovery"))
+                                    widgets::checkbox(ui, &mut c.word_wrap, tr("cmd.word_wrap"));
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.backup_on_save,
+                                        tr("opt.backup_on_save"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.use_recycle_bin,
+                                        tr("opt.recycle_bin"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.confirm_operations,
+                                        tr("opt.confirm_ops"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut c.restore_session,
+                                        tr("opt.restore_session"),
+                                    );
+                                    widgets::checkbox(ui, &mut c.recovery, tr("opt.recovery"))
                                         .on_hover_text(tr("opt.recovery_tip"));
                                 }
                                 OptTab::Compare => {
                                     let o = &mut d.cfg.diff;
                                     ui.label(egui::RichText::new(tr("opt.whitespace")).strong());
-                                    ui.radio_value(
+                                    widgets::radio_value(
+                                        ui,
                                         &mut o.whitespace,
                                         WhitespaceMode::Compare,
                                         tr("opt.ws_compare"),
                                     );
-                                    ui.radio_value(
+                                    widgets::radio_value(
+                                        ui,
                                         &mut o.whitespace,
                                         WhitespaceMode::IgnoreChange,
                                         tr("opt.ws_change"),
                                     );
-                                    ui.radio_value(
+                                    widgets::radio_value(
+                                        ui,
                                         &mut o.whitespace,
                                         WhitespaceMode::IgnoreAll,
                                         tr("opt.ws_all"),
                                     );
                                     ui.separator();
-                                    ui.checkbox(&mut o.ignore_blank_lines, tr("opt.ignore_blank"));
-                                    ui.checkbox(&mut o.ignore_case, tr("opt.ignore_case"));
-                                    ui.checkbox(&mut o.ignore_eol, tr("opt.ignore_eol"));
-                                    ui.checkbox(&mut o.ignore_numbers, tr("opt.ignore_numbers"));
-                                    ui.checkbox(&mut o.ignore_comments, tr("opt.ignore_comments"))
-                                        .on_hover_text(tr("opt.ignore_comments_hint"));
-                                    ui.checkbox(&mut o.prettify, tr("opt.prettify"))
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.ignore_blank_lines,
+                                        tr("opt.ignore_blank"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.ignore_case,
+                                        tr("opt.ignore_case"),
+                                    );
+                                    widgets::checkbox(ui, &mut o.ignore_eol, tr("opt.ignore_eol"));
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.ignore_numbers,
+                                        tr("opt.ignore_numbers"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.ignore_comments,
+                                        tr("opt.ignore_comments"),
+                                    )
+                                    .on_hover_text(tr("opt.ignore_comments_hint"));
+                                    widgets::checkbox(ui, &mut o.prettify, tr("opt.prettify"))
                                         .on_hover_text(tr("opt.prettify_hint"));
-                                    ui.checkbox(&mut o.ignore_codepage, tr("opt.ignore_codepage"));
-                                    ui.checkbox(&mut o.detect_moved, tr("opt.detect_moved"));
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.ignore_codepage,
+                                        tr("opt.ignore_codepage"),
+                                    );
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut o.detect_moved,
+                                        tr("opt.detect_moved"),
+                                    );
                                     let algorithm_name = |a: DiffAlgorithm| match a {
                                         DiffAlgorithm::Myers => "Myers",
                                         DiffAlgorithm::Patience => "Patience",
@@ -13430,7 +13520,8 @@ impl OxideMergeApp {
                                             );
                                         });
                                     ui.horizontal(|ui| {
-                                        ui.checkbox(
+                                        widgets::checkbox(
+                                            ui,
                                             &mut o.numeric_tolerance_enabled,
                                             tr("opt.numeric_tolerance"),
                                         )
@@ -13455,19 +13546,26 @@ impl OxideMergeApp {
                                                 ui.selectable_value(&mut f.method, m, tr(m.key()));
                                             }
                                         });
-                                    ui.checkbox(&mut f.recursive, tr("label.recursive"));
-                                    ui.checkbox(
+                                    widgets::checkbox(ui, &mut f.recursive, tr("label.recursive"));
+                                    widgets::checkbox(
+                                        ui,
                                         &mut f.include_unique_subfolders,
                                         tr("opt.unique_subfolders"),
                                     );
-                                    ui.checkbox(&mut f.skip_hidden, tr("opt.skip_hidden"));
-                                    ui.add_enabled(
-                                        f.method == CompareMethod::FullContents,
-                                        egui::Checkbox::new(
-                                            &mut f.structured,
-                                            tr("opt.structured_equal"),
-                                        ),
-                                    )
+                                    widgets::checkbox(
+                                        ui,
+                                        &mut f.skip_hidden,
+                                        tr("opt.skip_hidden"),
+                                    );
+                                    widgets::with_marks(ui, |ui| {
+                                        ui.add_enabled(
+                                            f.method == CompareMethod::FullContents,
+                                            egui::Checkbox::new(
+                                                &mut f.structured,
+                                                tr("opt.structured_equal"),
+                                            ),
+                                        )
+                                    })
                                     .on_hover_text(tr("opt.structured_equal_hint"))
                                     .on_disabled_hover_text(tr("opt.structured_equal_hint"));
                                     widgets::slider(
@@ -13500,7 +13598,8 @@ impl OxideMergeApp {
                                     );
                                 }
                                 OptTab::Plugins => {
-                                    ui.checkbox(
+                                    widgets::checkbox(
+                                        ui,
                                         &mut d.cfg.diff.extract_documents,
                                         tr("opt.extract_documents"),
                                     )
@@ -13533,13 +13632,14 @@ impl OxideMergeApp {
                                             ui.label("");
                                             ui.end_row();
                                             for (i, u) in d.cfg.unpackers.iter_mut().enumerate() {
-                                                ui.checkbox(&mut u.enabled, "").on_hover_text(
-                                                    u.check_dependency()
-                                                        .map(|_| {
-                                                            tr("plugins.available").to_string()
-                                                        })
-                                                        .unwrap_or_else(|e| e.to_string()),
-                                                );
+                                                widgets::checkbox(ui, &mut u.enabled, "")
+                                                    .on_hover_text(
+                                                        u.check_dependency()
+                                                            .map(|_| {
+                                                                tr("plugins.available").to_string()
+                                                            })
+                                                            .unwrap_or_else(|e| e.to_string()),
+                                                    );
                                                 let h = ui.spacing().interact_size.y;
                                                 ui.add_sized(
                                                     [pattern_w, h],
@@ -13678,7 +13778,8 @@ impl OxideMergeApp {
         if !self.filters_dlg {
             return;
         }
-        let mut open = true;
+        // Escape closes the dialog, as its close button does, and not the tab behind it.
+        let mut open = !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let mut reload = false;
         let mut failed = None;
         let mut apply: Option<String> = None;
@@ -13818,7 +13919,7 @@ impl OxideMergeApp {
                         }
                     });
                     ui.end_row();
-                    ui.label("");
+                    ui.label(tr("patch.format"));
                     widgets::segmented(
                         ui,
                         &mut d.style,
@@ -14615,6 +14716,7 @@ impl eframe::App for OxideMergeApp {
             || self.sync_recovery.is_some()
             || self.open_dlg.is_some()
             || self.options_dlg.is_some()
+            || self.filters_dlg
             || self.patch_dlg.is_some()
             || self.stats_dlg.is_some()
             || self.git_dlg.is_some()
