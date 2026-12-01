@@ -941,7 +941,9 @@ fn closing_a_dialog_gives_the_focus_back_to_what_opened_it() {
     }
 }
 
-/// Escape in the Filters dialog closes the dialog, and leaves the compare behind it open.
+/// Escape in the Filters dialog closes the dialog, and leaves the compare behind it open; it
+/// is for a menu opened meanwhile first, and for the view behind once that is clicked in,
+/// until the dialog is clicked in again.
 #[test]
 fn escape_closes_the_filters_dialog_and_not_the_tab_behind_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -950,12 +952,47 @@ fn escape_closes_the_filters_dialog_and_not_the_tab_behind_it() {
     let roots = [d.join("left"), d.join("right")];
     let mut gui = Gui::start("filters_escape", compare_folders(&roots));
     gui.wait_until("the compare", |g| !g.busy());
-    gui.app.filters_dlg = true;
-    gui.frames(2);
+    let open_filters = |gui: &mut Gui| {
+        gui.menu(&[tr("menu.tools"), tr("menu.filters")]);
+        gui.frames(2);
+        assert!(gui.app.filters_dlg, "the dialog opened");
+    };
+
+    open_filters(&mut gui);
     gui.key(Modifiers::NONE, Key::Escape);
     gui.frames(2);
     assert!(!gui.app.filters_dlg, "Escape closes the dialog");
     assert_eq!(gui.app.tabs.len(), 1, "the compare stays open");
+
+    // A menu opened over the dialog takes Escape first.
+    open_filters(&mut gui);
+    gui.click_menu(tr("menu.tools"));
+    gui.frames(2);
+    assert!(!popups(&gui).is_empty(), "the menu opened");
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.frames(2);
+    assert!(popups(&gui).is_empty(), "Escape closes the menu");
+    assert!(gui.app.filters_dlg, "and leaves the dialog open");
+
+    // Clicked in the view behind, Escape is the view's; clicked in the dialog, its own again.
+    let row = gui.widget("a.txt").rect.center();
+    gui.click_at(row);
+    gui.frames(2);
+    assert!(!gui.app.filters_active, "the view was clicked in last");
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.frames(2);
+    assert!(
+        gui.app.filters_dlg,
+        "Escape is for the view, not the dialog"
+    );
+    let title = tr("menu.filters").trim_end_matches(['.', '…']).to_string();
+    let inside = gui.widget(&title).rect.center();
+    gui.click_at(inside);
+    gui.frames(2);
+    assert!(gui.app.filters_active, "the dialog was clicked in last");
+    gui.key(Modifiers::NONE, Key::Escape);
+    gui.frames(2);
+    assert!(!gui.app.filters_dlg, "Escape closes the dialog again");
 }
 
 /// A snapshot left behind by a program that did not close normally comes back on *Restore*:

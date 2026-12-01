@@ -984,6 +984,7 @@ fn decode_tool_text(bytes: &[u8], ansi: &'static encoding_rs::Encoding) -> Strin
 #[cfg(windows)]
 fn ansi_encoding() -> &'static encoding_rs::Encoding {
     // The code page `hg` uses for arguments and output: GetACP, not the console's.
+    // SAFETY: takes no arguments and only reads a system setting.
     match unsafe { GetACP() } {
         65001 => encoding_rs::UTF_8,
         950 | 951 => encoding_rs::BIG5,
@@ -1018,6 +1019,7 @@ fn short_ascii_path(path: &Path) -> Option<PathBuf> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut buf = vec![0u16; 32768];
+    // SAFETY: `wide` is NUL-terminated, and `buf` has room for the `buf.len()` units given.
     let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
     if n == 0 || n as usize >= buf.len() {
         return None;

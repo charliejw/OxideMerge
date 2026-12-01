@@ -678,6 +678,8 @@ pub(crate) fn system_open(path: &std::path::Path) -> Result<(), String> {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     // The shell gets the path as a file to open, never inside a command line it parses.
     let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `file` is NUL-terminated and outlives the call; every other pointer is null,
+    // which the call allows for each of them.
     let code = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),

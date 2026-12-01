@@ -119,7 +119,9 @@ fn paint_button(
     let drawn_disabled = !enabled || (!ui_enabled && look == Look::Primary);
     let mut painter = ui.painter().clone();
     if !ui_enabled && look == Look::Primary {
-        painter.multiply_opacity(1.0 / ui.visuals().disabled_alpha().max(0.01));
+        // `multiply_opacity` takes no factor above 1, so the opacity is set instead.
+        let undone = painter.opacity() / ui.visuals().disabled_alpha().max(0.01);
+        painter.set_opacity(undone.min(1.0));
     }
     let fg = match look {
         // On the gray of a disabled call to action, dimmed text that can still be read.

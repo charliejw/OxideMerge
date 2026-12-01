@@ -2018,10 +2018,12 @@ fn ansi_round_trips(text: &str) -> bool {
     }
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     wide.push(0);
+    // SAFETY: takes no arguments and only reads a system setting.
     let cp = unsafe { GetACP() };
     if cp == 65001 {
         return true;
     }
+    // SAFETY: `wide` is NUL-terminated; a null output with length 0 only asks for the size.
     let bytes_len = unsafe {
         WideCharToMultiByte(
             cp,
@@ -2038,6 +2040,7 @@ fn ansi_round_trips(text: &str) -> bool {
         return false;
     }
     let mut bytes = vec![0u8; bytes_len as usize];
+    // SAFETY: `wide` is NUL-terminated, and `bytes` has room for the `bytes_len` bytes given.
     let wrote = unsafe {
         WideCharToMultiByte(
             cp,
@@ -2053,12 +2056,14 @@ fn ansi_round_trips(text: &str) -> bool {
     if wrote <= 1 {
         return false;
     }
+    // SAFETY: `bytes` is NUL-terminated; a null output with length 0 only asks for the size.
     let wide_len =
         unsafe { MultiByteToWideChar(cp, 0, bytes.as_ptr(), -1, std::ptr::null_mut(), 0) };
     if wide_len <= 1 {
         return false;
     }
     let mut back = vec![0u16; wide_len as usize];
+    // SAFETY: `bytes` is NUL-terminated, and `back` has room for the `wide_len` units given.
     unsafe {
         MultiByteToWideChar(cp, 0, bytes.as_ptr(), -1, back.as_mut_ptr(), wide_len);
     }

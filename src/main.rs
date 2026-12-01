@@ -378,6 +378,7 @@ fn winmerge_args() -> Vec<String> {
 }
 
 fn attach_console() {
+    // SAFETY: takes a constant and changes only which console the process writes to.
     #[cfg(windows)]
     unsafe {
         windows_sys::Win32::System::Console::AttachConsole(

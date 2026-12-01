@@ -803,6 +803,7 @@ mod tests {
             use std::os::unix::ffi::OsStrExt;
             let pipe = dir.path().join("pipe.json");
             let c = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+            // SAFETY: `c` is a NUL-terminated path.
             assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
             assert!(matches!(read_file(&pipe), Err(ThemeError::Read(_))));
         }

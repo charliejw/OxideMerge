@@ -3732,6 +3732,9 @@ pub struct OxideMergeApp {
     /// Ctrl+Tab presses taken from the input before egui saw them.
     tab_keys: Vec<Cmd>,
     filters_dlg: bool,
+    /// Whether Escape is for the Filters dialog: it was opened or last clicked in, rather than
+    /// the view behind it, which has uses of its own for the key.
+    filters_active: bool,
     /// The name being typed into the "Save as workspace..." dialog, while open, and whether
     /// its field still needs focus (only true the first frame it shows).
     workspace_save_dlg: Option<(String, bool)>,
@@ -4860,6 +4863,7 @@ impl OxideMergeApp {
             prints: Vec::new(),
             tab_keys: Vec::new(),
             filters_dlg: false,
+            filters_active: false,
             workspace_save_dlg: None,
             manage_workspaces: false,
             clipboard_read: None,
@@ -8944,7 +8948,7 @@ impl OxideMergeApp {
                 let entries = self.palette_entries();
                 self.palette = Some((Palette::default(), entries));
             }
-            Cmd::Filters => self.filters_dlg = true,
+            Cmd::Filters => (self.filters_dlg, self.filters_active) = (true, true),
             Cmd::EditRules => self.open_options(OptTab::Rules),
             Cmd::EditTheme => self.open_theme_editor(),
             Cmd::ZoomIn => self.zoom_code(Some(1.0)),
@@ -13787,7 +13791,7 @@ impl OxideMergeApp {
         let can_clear = self.cfg.filter != default_filter
             || matches!(self.tabs.get(self.active).map(|t| t.content.view()), Some(Content::Folder(v)) if v.filter_spec != default_filter);
         let title = tr("menu.filters").trim_end_matches(['.', '…']);
-        widgets::dialog_window(ctx, title)
+        let shown = widgets::dialog_window(ctx, title)
             .default_width(560.0)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
@@ -13865,6 +13869,14 @@ impl OxideMergeApp {
                     }
                 });
             });
+        // A press in the dialog makes Escape its own again; one anywhere else gives the key to
+        // what was pressed (see `filters_active`).
+        if let (Some(shown), Some(at)) = (
+            shown,
+            ctx.input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed())),
+        ) {
+            self.filters_active = shown.response.rect.contains(at);
+        }
         if reload {
             self.named_filters = filter::load_all_filters();
         }
@@ -14540,6 +14552,8 @@ impl eframe::App for OxideMergeApp {
             use eframe::glow::HasContext;
             let renderer = frame
                 .gl()
+                // SAFETY: eframe's GL context is current while `ui` runs, and RENDERER is a
+                // string parameter every context has.
                 .map(|gl| unsafe { gl.get_parameter_string(eframe::glow::RENDERER) });
             frame_floor(renderer.as_deref().unwrap_or(""), remote_x11_here())
         });
@@ -14746,9 +14760,11 @@ impl eframe::App for OxideMergeApp {
         // A menu or other popup gives the focus back as a dialog does.
         let popup = egui::Popup::is_any_open(ctx);
         // Filters floats beside the views, which keep their keys while it is open; Escape is
-        // its own, before the shortcuts would close the tab behind it, unless a menu, a dialog
-        // above it or a field being typed in is the one Escape is for.
+        // its own, before the shortcuts would close the tab behind it, while it was last
+        // clicked in, unless a menu, a dialog above it or a field being typed in is the one
+        // Escape is for.
         if self.filters_dlg
+            && self.filters_active
             && !modal
             && !popup
             && !ctx.egui_wants_keyboard_input()

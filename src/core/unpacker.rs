@@ -164,6 +164,8 @@ impl Unpacker {
         let started = Instant::now();
         let mut out = None;
         let mut err = None;
+        // Set once `try_wait` has reaped the child: its id may then name another process.
+        let mut exited = false;
         let result = loop {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 break Err(anyhow::anyhow!("Conversion cancelled"));
@@ -198,17 +200,23 @@ impl Unpacker {
                 match child.try_wait() {
                     Ok(Some(status)) if status.success() => break Ok(out.take().unwrap()),
                     Ok(Some(status)) => {
+                        exited = true;
                         break Err(anyhow::anyhow!(
                             "Converter exited with {status}: {}",
                             String::from_utf8_lossy(stderr)
-                        ))
+                        ));
                     }
                     Ok(None) => {}
                     Err(e) => break Err(e.into()),
                 }
             }
         };
-        if result.is_err() {
+        // The converter and what it started are ended only while the child is not yet reaped:
+        // once it is, its id, and with it its group's, may already name another process.
+        if result.is_err() && !exited {
+            // SAFETY: a plain system call. The child leads a process group of its own
+            // (`process_group(0)` when it was started) and is not yet waited for, so its id,
+            // and with it the group's, cannot name another process yet.
             #[cfg(unix)]
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);

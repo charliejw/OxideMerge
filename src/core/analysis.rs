@@ -137,6 +137,7 @@ fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
+        // SAFETY: `fd` was just returned by `openat`, is open, and nothing else owns it.
         directory = unsafe { std::fs::File::from_raw_fd(fd) };
     }
     Ok(directory)

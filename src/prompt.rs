@@ -10,7 +10,23 @@ use std::sync::atomic::AtomicBool;
 /// Asks `challenge` on the terminal, an answer whose question is not to be echoed typed
 /// without showing it. What the server wrote is shown without the control characters that
 /// would make the terminal do something else than show it.
-pub fn ask(challenge: &Challenge, _cancel: &AtomicBool) -> Option<Vec<String>> {
+pub fn ask(challenge: &Challenge, cancel: &AtomicBool) -> Option<Vec<String>> {
+    // One question at a time, whatever thread asks (each connection signs in on its own): the
+    // questions would mix on the one terminal, and the state the signal handlers read (see
+    // `on_signal::STATE` and `on_ctrl`) is written by one asker only. A connection waiting
+    // for its turn still stops when cancelled.
+    let _one = loop {
+        match ASKING.try_lock() {
+            Ok(one) => break one,
+            Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    };
     let (mut input, mut output) = terminal()?;
     let mut heading = shown(&challenge.server);
     if !challenge.name.trim().is_empty() {
@@ -36,6 +52,9 @@ pub fn ask(challenge: &Challenge, _cancel: &AtomicBool) -> Option<Vec<String>> {
     }
     Some(answers)
 }
+
+/// Held by [`ask`] while it asks: no two threads ask at once.
+static ASKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// `text` from a server without control characters other than line breaks and tabs: no
 /// escape sequences to move the cursor, rewrite the title or the clipboard, or hide what is
@@ -256,8 +275,10 @@ mod on_signal {
     }
 
     pub(super) struct Shared(std::cell::UnsafeCell<State>);
-    // SAFETY: written only while `FD` is -1 and no handler is installed, by the one thread
-    // asking, and read only by the handler, installed after the write.
+    // SAFETY: written only by `Hidden::new`, which runs only under [`super::ASKING`], so one
+    // thread at a time, and only while no `Hidden` of that thread is alive, so while no
+    // handler is installed (`Drop` uninstalls them before the next `Hidden` is made); read by
+    // the handler, installed after the write, and by `Hidden::uninstall` on the same thread.
     unsafe impl Sync for Shared {}
     // SAFETY: all of it is plain data, for which zeroes are a valid value.
     pub(super) static STATE: Shared =
@@ -484,6 +505,40 @@ mod tests {
         let mut input = format!("{long}\n").into_bytes();
         assert_eq!(read_line_from(&mut input.as_slice()), Some(long));
         input.clear();
+    }
+
+    /// While another connection's question is on the terminal, one waiting for its turn stops
+    /// when cancelled, rather than waiting for the answer; it never reaches the terminal.
+    #[test]
+    fn a_question_waiting_for_its_turn_stops_when_cancelled() {
+        use std::time::{Duration, Instant};
+        let asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let waiter = {
+            let cancel = cancel.clone();
+            std::thread::spawn(move || {
+                let challenge = Challenge {
+                    server: "h:22".into(),
+                    name: String::new(),
+                    instructions: String::new(),
+                    prompts: Vec::new(),
+                };
+                ask(&challenge, &cancel)
+            })
+        };
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!waiter.is_finished(), "it waits for its turn");
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        let started = Instant::now();
+        while !waiter.is_finished() {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "it stops when cancelled"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(waiter.join().unwrap(), None);
+        drop(asking);
     }
 
     #[test]
