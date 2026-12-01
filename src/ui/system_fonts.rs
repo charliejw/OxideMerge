@@ -320,7 +320,7 @@ const WINDOWS_MESSAGE_PT: f32 = 9.0;
 /// text, which modern Windows apps use, rather than the 9pt of classic dialogs; egui's text,
 /// unhinted, reads smaller than Windows' own at the same size.
 #[cfg(any(test, windows))]
-const WINDOWS_UI_PT: f32 = 11.0;
+pub(crate) const WINDOWS_UI_PT: f32 = 11.0;
 
 /// The code size on Windows, in points, as Notepad's Consolas.
 #[cfg(all(not(test), windows))]

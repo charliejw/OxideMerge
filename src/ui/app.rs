@@ -13778,8 +13778,8 @@ impl OxideMergeApp {
         if !self.filters_dlg {
             return;
         }
-        // Escape closes the dialog, as its close button does, and not the tab behind it.
-        let mut open = !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        // Escape closes the dialog before the shortcuts are handled (see `update`).
+        let mut open = true;
         let mut reload = false;
         let mut failed = None;
         let mut apply: Option<String> = None;
@@ -14716,7 +14716,6 @@ impl eframe::App for OxideMergeApp {
             || self.sync_recovery.is_some()
             || self.open_dlg.is_some()
             || self.options_dlg.is_some()
-            || self.filters_dlg
             || self.patch_dlg.is_some()
             || self.stats_dlg.is_some()
             || self.git_dlg.is_some()
@@ -14746,6 +14745,18 @@ impl eframe::App for OxideMergeApp {
         widgets::set_modal_open(ctx, modal);
         // A menu or other popup gives the focus back as a dialog does.
         let popup = egui::Popup::is_any_open(ctx);
+        // Filters floats beside the views, which keep their keys while it is open; Escape is
+        // its own, before the shortcuts would close the tab behind it, unless a menu, a dialog
+        // above it or a field being typed in is the one Escape is for.
+        if self.filters_dlg
+            && !modal
+            && !popup
+            && !ctx.egui_wants_keyboard_input()
+            && ctx.memory(|m| m.top_modal_layer()).is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.filters_dlg = false;
+        }
         self.keep_focus_across_dialogs(ctx, modal || popup);
         if modal {
             self.tab_keys.clear();

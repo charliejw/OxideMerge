@@ -109,17 +109,22 @@ fn paint_button(
     enabled: bool,
 ) -> Response {
     let p = pal(ui);
-    // A button in a disabled part of a dialog is drawn as a disabled one, in the colors meant
-    // for it, rather than faded by egui, which left pale text on a pale accent.
-    let enabled = enabled && ui.is_enabled();
+    let ui_enabled = ui.is_enabled();
+    // Whether it can be used; in a disabled part of a dialog it can't.
+    let usable = enabled && ui_enabled;
+    // Whether it is drawn in the colors of a disabled button. Other buttons in a disabled part
+    // of a dialog keep their colors, faded by egui with the rest; a call to action is drawn
+    // gray at full strength instead, as a faded accent left pale text on pale blue. Only that
+    // fade is undone, not one its parents apply, such as a toast's.
+    let drawn_disabled = !enabled || (!ui_enabled && look == Look::Primary);
     let mut painter = ui.painter().clone();
-    if !enabled {
-        painter.set_opacity(1.0);
+    if !ui_enabled && look == Look::Primary {
+        painter.multiply_opacity(1.0 / ui.visuals().disabled_alpha().max(0.01));
     }
     let fg = match look {
         // On the gray of a disabled call to action, dimmed text that can still be read.
-        Look::Primary if !enabled => p.text_dim,
-        _ if !enabled => p.text_disabled,
+        Look::Primary if drawn_disabled => p.text_dim,
+        _ if drawn_disabled => p.text_disabled,
         Look::Primary => p.on_accent,
         Look::Toggle(true) => p.accent,
         _ => p.text,
@@ -141,24 +146,24 @@ fn paint_button(
     );
     let (rect, resp) = ui.allocate_exact_size(
         size,
-        if enabled {
+        if usable {
             Sense::click()
         } else {
             Sense::hover()
         },
     );
     resp.widget_info(|| match look {
-        Look::Toggle(on) => WidgetInfo::selected(Role::CheckBox, enabled, on, a11y_label),
-        Look::Segment(on) => WidgetInfo::selected(Role::RadioButton, enabled, on, a11y_label),
-        _ => WidgetInfo::labeled(Role::Button, enabled, a11y_label),
+        Look::Toggle(on) => WidgetInfo::selected(Role::CheckBox, usable, on, a11y_label),
+        Look::Segment(on) => WidgetInfo::selected(Role::RadioButton, usable, on, a11y_label),
+        _ => WidgetInfo::labeled(Role::Button, usable, a11y_label),
     });
     if ui.is_rect_visible(rect) {
-        let hovered = enabled && resp.hovered();
-        let pressed = enabled && resp.is_pointer_button_down_on();
+        let hovered = usable && resp.hovered();
+        let pressed = usable && resp.is_pointer_button_down_on();
         let (fill, stroke) = match look {
             Look::Primary => (
                 // Gray rather than a faded accent, which left pale text on pale blue.
-                if !enabled {
+                if drawn_disabled {
                     p.control_active
                 } else if pressed {
                     p.accent_pressed
@@ -223,7 +228,7 @@ fn paint_button(
         }
         focus_ring(ui, &resp, rect, theme::radius::MD);
     }
-    if enabled {
+    if usable {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp

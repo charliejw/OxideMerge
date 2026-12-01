@@ -1239,6 +1239,25 @@ fn turning_recovery_off_deletes_the_snapshot_at_once() {
     );
 }
 
+/// A configuration in `lang` with the fonts at Windows' default sizes, the largest any desktop
+/// gives by default (GNOME's 11 pt too): text 11 pt at 96 dpi, a little bigger than the size
+/// the type scale was made for, so the layouts that fit are checked at the size most people
+/// see, whatever desktop runs the tests.
+fn windows_sized_config(lang: &str) -> Config {
+    use crate::ui::system_fonts::{px_to_pt, WINDOWS_UI_PT};
+    let size = px_to_pt(WINDOWS_UI_PT * 96.0 / 72.0);
+    let font = crate::config::FontChoice {
+        family: String::new(),
+        size,
+    };
+    Config {
+        language: lang.to_string(),
+        ui_font: font.clone(),
+        code_font: font,
+        ..config()
+    }
+}
+
 /// In every language, on a small window, the buttons of the recovery prompt and of the
 /// Options dialog lie wholly inside the window and none covers another, so no translation
 /// pushes a choice such as *Discard* out of sight.
@@ -1249,10 +1268,7 @@ fn dialog_buttons_fit_a_small_window_in_every_language() {
     let window = Rect::from_min_size(Pos2::ZERO, small);
     let snapshot = recovery::Snapshot::new(Vec::new(), 0, 0);
     for lang in i18n::languages().iter().map(|l| l.code.clone()) {
-        let cfg = Config {
-            language: lang.clone(),
-            ..config()
-        };
+        let cfg = windows_sized_config(&lang);
         let mut gui = Gui::with_config("dialog_buttons_fit", cfg, None);
         gui.screen = small;
         let check = |gui: &Gui, what: &str, labels: &[&str]| {
@@ -1322,10 +1338,7 @@ fn menus_and_options_fit_a_small_window_in_every_language() {
     let window = Rect::from_min_size(Pos2::ZERO, small).expand(1.0);
     let mut found = Vec::new();
     for lang in i18n::languages().iter().map(|l| l.code.clone()) {
-        let cfg = Config {
-            language: lang.clone(),
-            ..config()
-        };
+        let cfg = windows_sized_config(&lang);
         let mut gui = Gui::with_config(
             "menus_fit",
             cfg,
