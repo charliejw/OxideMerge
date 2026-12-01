@@ -145,6 +145,7 @@
   "menu.save_workspace": "另存為工作區…",
   "menu.open_workspace": "開啟工作區",
   "menu.manage_workspaces": "管理工作區…",
+  "workspaces.none": "沒有已儲存的工作區。可用「檔案 > 另存為工作區」儲存。",
   "msg.workspace_name_hint": "工作區名稱",
   "msg.workspace_exists": "已有名為「{name}」的工作區。儲存會以目前開啟的分頁取代其分頁。",
   "msg.workspace_nothing": "目前開啟的分頁都無法存入工作區：暫存副本（透過 SFTP/FTP、從修訂版本或壓縮檔取得）的分頁、剪貼簿，以及「所有差異」或審閱分頁，都沒有可重新開啟的來源。",

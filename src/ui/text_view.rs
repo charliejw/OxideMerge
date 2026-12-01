@@ -7580,7 +7580,8 @@ impl TextView {
             return;
         }
         widgets::toolbar(ui, |ui| {
-            ui.add_space(24.0);
+            // Under the find field: the room the search icon and the spaces around it take.
+            ui.add_space(4.0 + 16.0 + 4.0 + ui.spacing().item_spacing.x);
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.find.replace)
                     .hint_text(tr("label.replace_with"))
@@ -7592,10 +7593,10 @@ impl TextView {
                 r.request_focus();
             }
             ui.add_space(4.0);
-            if widgets::secondary_button(ui, tr("cmd.replace")).clicked() {
+            if widgets::bar_secondary_button(ui, tr("cmd.replace")).clicked() {
                 self.replace_next();
             }
-            if widgets::secondary_button(ui, tr("cmd.replace_all")).clicked() {
+            if widgets::bar_secondary_button(ui, tr("cmd.replace_all")).clicked() {
                 self.replace_everywhere();
             }
         });

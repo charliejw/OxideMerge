@@ -145,6 +145,7 @@
   "menu.save_workspace": "작업 공간으로 저장...",
   "menu.open_workspace": "작업 공간 열기",
   "menu.manage_workspaces": "작업 공간 관리...",
+  "workspaces.none": "저장된 작업 공간이 없습니다. 파일 > 작업 공간으로 저장으로 저장하세요.",
   "msg.workspace_name_hint": "작업 공간 이름",
   "msg.workspace_exists": "“{name}”(이)라는 작업 공간이 이미 있습니다. 저장하면 그 탭이 지금 열린 탭으로 바뀝니다.",
   "msg.workspace_nothing": "열린 탭 중 작업 공간에 저장할 수 있는 탭이 없습니다. 임시 사본(SFTP/FTP, 리비전, 압축 파일에서 가져온 것), 클립보드, 모든 차이 및 검토 탭은 다시 열 원본이 없습니다.",

@@ -145,6 +145,7 @@
   "menu.save_workspace": "Guardar como espacio de trabajo...",
   "menu.open_workspace": "Abrir espacio de trabajo",
   "menu.manage_workspaces": "Administrar espacios de trabajo...",
+  "workspaces.none": "No hay espacios de trabajo guardados. Guarde uno con Archivo > Guardar como espacio de trabajo.",
   "msg.workspace_name_hint": "Nombre del espacio de trabajo",
   "msg.workspace_exists": "Ya existe un espacio de trabajo llamado «{name}». Guardar reemplaza sus pestañas por las abiertas.",
   "msg.workspace_nothing": "Ninguna de las pestañas abiertas se puede guardar en un espacio de trabajo: las pestañas de copias temporales (obtenidas por SFTP/FTP, de una revisión o de un archivo comprimido), del portapapeles y las de Todas las diferencias o de revisión no tienen de dónde volver a abrirse.",

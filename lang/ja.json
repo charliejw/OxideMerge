@@ -145,6 +145,7 @@
   "menu.save_workspace": "ワークスペースとして保存...",
   "menu.open_workspace": "ワークスペースを開く",
   "menu.manage_workspaces": "ワークスペースを管理...",
+  "workspaces.none": "保存されたワークスペースはありません。[ファイル] > [ワークスペースとして保存] で保存できます。",
   "msg.workspace_name_hint": "ワークスペース名",
   "msg.workspace_exists": "「{name}」という名前のワークスペースは既にあります。保存すると、そのタブが開いているタブに置き換わります。",
   "msg.workspace_nothing": "開いているタブはどれもワークスペースに保存できません。一時コピー（SFTP/FTP、リビジョン、アーカイブから取得したもの）、クリップボード、「すべての差分」やレビューのタブには、開き直す元がありません。",

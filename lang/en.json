@@ -145,6 +145,7 @@
   "menu.save_workspace": "Save as workspace...",
   "menu.open_workspace": "Open workspace",
   "menu.manage_workspaces": "Manage workspaces...",
+  "workspaces.none": "No saved workspaces. Save one with File > Save as workspace.",
   "msg.workspace_name_hint": "Workspace name",
   "msg.workspace_exists": "A workspace named “{name}” already exists. Saving replaces its tabs with the open ones.",
   "msg.workspace_nothing": "None of the open tabs can be saved in a workspace: tabs of temporary copies (fetched over SFTP/FTP, from a revision or an archive), the clipboard, and All differences or review tabs have nothing to reopen from.",

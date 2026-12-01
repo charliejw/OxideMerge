@@ -131,12 +131,8 @@ impl Protocol {
 /// Overwrites `s` with zeros before emptying it, so a password does not linger in freed
 /// memory.
 pub fn wipe(s: &mut String) {
-    // SAFETY: zero bytes are valid UTF-8, and the string is emptied right after.
-    for b in unsafe { s.as_mut_vec() }.iter_mut() {
-        // SAFETY: `b` is a valid, aligned reference into the string's own buffer.
-        unsafe { std::ptr::write_volatile(b, 0) };
-    }
-    s.clear();
+    // Volatile writes over the whole buffer, then empties it.
+    zeroize::Zeroize::zeroize(s);
 }
 
 /// Enough to open an SFTP connection again. Kept with a tab for as long as it is open so that

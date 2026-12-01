@@ -135,7 +135,7 @@ fn read_line_from(input: &mut impl std::io::Read) -> Option<String> {
 
 /// Pushes `x` onto `v`, wiping what `v` held when it has to move to make room, so that no copy
 /// of what was typed is left in freed memory.
-fn push_wiping<T: Copy + Default>(v: &mut Vec<T>, x: T) {
+fn push_wiping<T: zeroize::DefaultIsZeroes>(v: &mut Vec<T>, x: T) {
     if v.len() == v.capacity() {
         let mut bigger = Vec::with_capacity((v.capacity() * 2).max(256));
         bigger.extend_from_slice(v);
@@ -146,11 +146,8 @@ fn push_wiping<T: Copy + Default>(v: &mut Vec<T>, x: T) {
 }
 
 /// Overwrites every element of `v`, in a way that is not left out as having no effect.
-fn wipe_all<T: Copy + Default>(v: &mut [T]) {
-    for x in v.iter_mut() {
-        // SAFETY: `x` is a valid, aligned reference into `v`.
-        unsafe { std::ptr::write_volatile(x, T::default()) };
-    }
+fn wipe_all<T: zeroize::DefaultIsZeroes>(v: &mut [T]) {
+    zeroize::Zeroize::zeroize(v);
 }
 
 /// One line typed on the console, read as UTF-16 so that an answer outside the console's
@@ -305,12 +302,36 @@ mod on_signal {
         }
     }
 
+    /// Where the calling thread's `errno` is, or null where it cannot be told.
+    fn errno_location() -> *mut i32 {
+        // SAFETY: each only returns the address of the calling thread's `errno`.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        return unsafe { libc::__errno_location() };
+        // SAFETY: as above.
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        return unsafe { libc::__error() };
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd"
+        )))]
+        return std::ptr::null_mut();
+    }
+
     /// Restores the terminal, lets the signal do what it did before (end or stop the program,
     /// or call the handler there was), and, should the program go on, hides the echo again.
     pub(super) extern "C" fn handle(signal: i32) {
         let Some(i) = SIGNALS.iter().position(|&s| s == signal) else {
             return;
         };
+        // The calls below may set `errno`, which the code the signal interrupted may be about
+        // to read (a read that failed with `EINTR`, say): it is put back as it was.
+        let errno = errno_location();
+        // SAFETY: when not null, `errno` is the calling thread's own, valid for as long as
+        // the thread runs.
+        let saved = (!errno.is_null()).then(|| unsafe { *errno });
         // SAFETY: only async-signal-safe calls, on settings written before the handler was
         // installed.
         unsafe {
@@ -327,10 +348,15 @@ mod on_signal {
             libc::pthread_sigmask(libc::SIG_UNBLOCK, &only, std::ptr::null_mut());
             libc::raise(signal);
             libc::pthread_sigmask(libc::SIG_BLOCK, &only, std::ptr::null_mut());
-            if FD.load(Ordering::SeqCst) >= 0 {
+            // Not put back once the asker has uninstalled it meanwhile (on another thread).
+            if FD.load(Ordering::SeqCst) >= 0 && INSTALLED[i].load(Ordering::SeqCst) {
                 libc::sigaction(signal, &ours, std::ptr::null_mut());
                 libc::tcsetattr(fd, libc::TCSAFLUSH, &state.quiet);
             }
+        }
+        if let Some(saved) = saved {
+            // SAFETY: as above.
+            unsafe { *errno = saved };
         }
     }
 }
@@ -361,6 +387,13 @@ impl Hidden {
                 if libc::sigaction(signal, std::ptr::null(), &mut previous) != 0
                     || previous.sa_sigaction == libc::SIG_IGN
                 {
+                    continue;
+                }
+                // Still in place, put back by a handler that ran while the last asker
+                // uninstalled it: `previous[i]` already holds the one before it. Saving this
+                // one there instead would have the handler call itself without end.
+                if previous.sa_sigaction == on_signal::handle as extern "C" fn(i32) as usize {
+                    installed[i].store(true, Ordering::SeqCst);
                     continue;
                 }
                 (*state).previous[i] = previous;

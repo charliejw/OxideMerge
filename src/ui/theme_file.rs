@@ -800,11 +800,13 @@ mod tests {
         #[cfg(unix)]
         {
             // A pipe with no writer: opening it would wait for one, were it not opened at once.
-            use std::os::unix::ffi::OsStrExt;
             let pipe = dir.path().join("pipe.json");
-            let c = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
-            // SAFETY: `c` is a NUL-terminated path.
-            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            let made = std::process::Command::new("mkfifo")
+                .args(["-m", "600"])
+                .arg(&pipe)
+                .status()
+                .unwrap();
+            assert!(made.success());
             assert!(matches!(read_file(&pipe), Err(ThemeError::Read(_))));
         }
         // Names Windows keeps for devices don't name the exported file.

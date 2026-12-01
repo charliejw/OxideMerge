@@ -437,6 +437,21 @@ pub fn secondary_button(ui: &mut Ui, label: &str) -> Response {
     )
 }
 
+/// [`secondary_button`] at the height of a bar's other controls ([`toggle_button`], a text
+/// field), for a row of them rather than a dialog's footer.
+pub fn bar_secondary_button(ui: &mut Ui, label: &str) -> Response {
+    paint_button(
+        ui,
+        None,
+        label,
+        label,
+        FontId::proportional(theme::size::control()),
+        Vec2::new(0.0, 28.0),
+        Look::Secondary,
+        true,
+    )
+}
+
 /// Button that stays highlighted while `on` is true.
 pub fn toggle_button(ui: &mut Ui, on: &mut bool, label: &str, tip: &str) -> Response {
     toggle_icon_button(ui, on, None, label, tip)

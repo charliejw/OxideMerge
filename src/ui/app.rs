@@ -1241,7 +1241,8 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
     // Wrapped, as the labels are long in some languages: one row would widen the dialog past
     // a small window.
     ui.horizontal_wrapped(|ui| {
-        if widgets::ghost_icon_button(ui, Icon::Plus, tr("rules.new")).clicked() {
+        // Framed like the buttons beside it, as "New filter..." is in the Filters dialog.
+        if ui.button(tr("rules.new")).clicked() {
             edit = Some(None);
         }
         if ui.button(tr("rules.open_folder")).clicked() {
@@ -7626,6 +7627,11 @@ impl OxideMergeApp {
         widgets::modal(ctx, egui::Id::unique("manage_workspaces_dialog")).show(ctx, |ui| {
             ui.set_min_width(360.0);
             widgets::dialog_heading(ui, &plain(tr("menu.manage_workspaces")));
+            if self.cfg.workspaces.is_empty() {
+                ui.label(
+                    egui::RichText::new(tr("workspaces.none")).color(widgets::pal(ui).text_dim),
+                );
+            }
             egui::ScrollArea::vertical()
                 .max_height(320.0)
                 .show(ui, |ui| {
@@ -10817,7 +10823,12 @@ impl OxideMergeApp {
             ui.allocate_ui_with_layout(
                 vec2(72.0, height),
                 Layout::right_to_left(Align::Center),
-                |ui| ui.label(text),
+                |ui| {
+                    // The whole cell, not only the text at its right: the grid sizes the column,
+                    // and so its stripe, by what the cell takes.
+                    ui.set_min_width(72.0);
+                    ui.label(text)
+                },
             );
         }
 

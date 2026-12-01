@@ -145,6 +145,7 @@
   "menu.save_workspace": "Enregistrer comme espace de travail...",
   "menu.open_workspace": "Ouvrir l'espace de travail",
   "menu.manage_workspaces": "Gérer les espaces de travail...",
+  "workspaces.none": "Aucun espace de travail enregistré. Enregistrez-en un avec Fichier > Enregistrer comme espace de travail.",
   "msg.workspace_name_hint": "Nom de l'espace de travail",
   "msg.workspace_exists": "Un espace de travail nommé « {name} » existe déjà. L’enregistrer remplace ses onglets par ceux qui sont ouverts.",
   "msg.workspace_nothing": "Aucun des onglets ouverts ne peut être enregistré dans un espace de travail : les onglets de copies temporaires (récupérées par SFTP/FTP, d’une révision ou d’une archive), du presse-papiers, et les onglets Toutes les différences ou de revue n’ont rien à partir de quoi être rouverts.",

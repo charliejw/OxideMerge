@@ -145,6 +145,7 @@
   "menu.save_workspace": "Salva come area di lavoro...",
   "menu.open_workspace": "Apri area di lavoro",
   "menu.manage_workspaces": "Gestisci aree di lavoro...",
+  "workspaces.none": "Nessuna area di lavoro salvata. Salvane una con File > Salva come area di lavoro.",
   "msg.workspace_name_hint": "Nome dell'area di lavoro",
   "msg.workspace_exists": "Esiste già un’area di lavoro chiamata «{name}». Salvando, le sue schede vengono sostituite da quelle aperte.",
   "msg.workspace_nothing": "Nessuna delle schede aperte può essere salvata in un’area di lavoro: le schede di copie temporanee (ottenute via SFTP/FTP, da una revisione o da un archivio), degli appunti e le schede Tutte le differenze o di revisione non hanno nulla da cui essere riaperte.",

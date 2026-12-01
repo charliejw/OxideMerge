@@ -145,6 +145,7 @@
   "menu.save_workspace": "另存为工作区…",
   "menu.open_workspace": "打开工作区",
   "menu.manage_workspaces": "管理工作区…",
+  "workspaces.none": "没有已保存的工作区。可用“文件 > 另存为工作区”保存。",
   "msg.workspace_name_hint": "工作区名称",
   "msg.workspace_exists": "已有名为“{name}”的工作区。保存会以当前打开的标签页替换其标签页。",
   "msg.workspace_nothing": "当前打开的标签页都无法存入工作区：临时副本（通过 SFTP/FTP、从修订版本或压缩包获取）的标签页、剪贴板，以及“所有差异”或审阅标签页，都没有可重新打开的来源。",
