@@ -786,29 +786,47 @@ pub fn tool_group<R>(ui: &mut Ui, caption: Option<&str>, add: impl FnOnce(&mut U
     }
     let start = ui.cursor().min.x;
     ui.add_space(4.0);
-    if let Some(caption) = caption {
-        // Centered on the height of the outline beside it, as last drawn (it grows with the
-        // font): the row's height is not known yet when the first caption of a row is laid
-        // out, which would set it higher.
-        let text = egui::RichText::new(caption)
-            .size(theme::size::caption())
-            .color(p.text_dim);
-        let galley = egui::WidgetText::from(text.clone()).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::TextStyle::Body,
-        );
+    let caption = caption.map(|caption| {
+        // Laid out the height of the outline beside it, as last drawn (it grows with the font):
+        // the row's height is not known yet when the first caption of a row is laid out, which
+        // would set it higher. It is painted once the outline is placed, centered on it.
+        let galley =
+            egui::WidgetText::from(egui::RichText::new(caption).size(theme::size::caption()))
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                );
         let outline = ui
             .data(|d| d.get_temp::<f32>(width_id.with("height")))
             .unwrap_or(30.0);
-        ui.allocate_ui_with_layout(
-            Vec2::new(galley.size().x, outline),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| ui.label(text),
-        );
-    }
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(galley.size().x, outline), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, galley.text()));
+        (rect.left(), galley)
+    });
     let r = outlined_group(ui, add);
+    if let Some((left, galley)) = caption {
+        // The glyphs are centered rather than the line: the line of a CJK UI font such as
+        // Microsoft JhengHei UI has a deep descent, which would leave the caption a pixel or
+        // two above the buttons beside it.
+        let ink = galley.mesh_bounds;
+        let ink_mid = if ink.is_finite() && ink.height() > 0.0 {
+            ink.center().y
+        } else {
+            galley.size().y / 2.0
+        };
+        let ppp = ui.pixels_per_point();
+        let y = ((r.response.rect.center().y - ink_mid) * ppp).round() / ppp;
+        // Dimmed with the toolbar when it can't be used, as a label would be.
+        let color = if ui.is_enabled() {
+            p.text_dim
+        } else {
+            p.text_disabled
+        };
+        ui.painter().galley(egui::pos2(left, y), galley, color);
+    }
     let height = r.response.rect.height();
     let height_id = width_id.with("height");
     let stored = ui.data(|d| d.get_temp::<f32>(height_id));

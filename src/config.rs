@@ -101,7 +101,7 @@ impl FontChoice {
     }
 
     /// The sizes the scale slider of Options stops at, against the desktop's size.
-    pub const SCALES: [f32; 5] = [0.8, 1.0, 1.1, 1.3, 1.5];
+    pub const SCALES: [f32; 5] = [0.9, 1.0, 1.1, 1.3, 1.5];
 
     /// The size of the scale stop `stop` in points: the desktop's size times its scale, to a
     /// tenth of a point and within `range`.
@@ -1166,7 +1166,7 @@ mod tests {
         let sizes: Vec<f32> = (0..FontChoice::SCALES.len())
             .map(|i| FontChoice::scale_size(&system, i, &range))
             .collect();
-        assert_eq!(sizes, [10.4, 13.0, 14.3, 16.9, 19.5]);
+        assert_eq!(sizes, [11.7, 13.0, 14.3, 16.9, 19.5]);
         font.set_scale(&system, 3, &range);
         assert_eq!(font.size, 16.9);
         assert_eq!(font.scale_stop(&system, &range), Some(3));

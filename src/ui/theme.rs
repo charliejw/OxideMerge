@@ -701,7 +701,9 @@ pub fn apply(ctx: &egui::Context, dark: bool, look: Look) {
     v.striped = false;
     v.text_cursor.stroke = Stroke::new(2.0_f32, p.accent);
     // Binning places each glyph at a quarter pixel, which egui's own notes say looks blurrier;
-    // glyphs on whole pixels keep their hinted stems sharp.
+    // glyphs on whole pixels keep their hinted stems sharp. The interface fonts turn it back on
+    // for themselves (see `fonts::code_only_fonts`), as their letters are unevenly spaced
+    // without it.
     v.text_options.subpixel_binning = false;
 
     let control = CornerRadius::same(radius::MD);

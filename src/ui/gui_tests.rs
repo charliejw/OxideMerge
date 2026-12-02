@@ -302,6 +302,19 @@ impl Gui {
         self.settle();
     }
 
+    /// Turns the mouse wheel by `dy` points with the pointer at `at`.
+    fn wheel(&mut self, at: Pos2, dy: f32) {
+        self.events.push(Event::PointerMoved(at));
+        self.events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        self.frames(3);
+    }
+
     /// Scrolls the view under the middle of the window until the widget `label` is in it: above
     /// the bottom edge and below the toolbars and headers over the list, unless the list goes no
     /// further. A list only draws the rows in view, so one not drawn yet is further down.
@@ -315,22 +328,18 @@ impl Gui {
             let middle = rect.map_or(Pos2::new(SCREEN.x / 2.0, SCREEN.y / 2.0), |r| {
                 Pos2::new(r.center().x, r.center().y.clamp(top, bottom - 60.0))
             });
-            let dy = if rect.is_none_or(|r| r.bottom() > bottom) {
-                -120.0
-            } else if rect.is_some_and(|r| r.top() < top) {
-                120.0
-            } else {
-                return;
+            // A step of at most 120 points, and only as far as brings the widget just inside:
+            // a list shorter than a step, squeezed in at the end of a panel, would otherwise be
+            // scrolled past the widget, leaving it hidden under what is above the list.
+            const STEP: f32 = 120.0;
+            const MARGIN: f32 = 20.0;
+            let dy = match rect {
+                None => -STEP,
+                Some(r) if r.bottom() > bottom => -(r.bottom() - bottom + MARGIN).min(STEP),
+                Some(r) if r.top() < top => (top - r.top() + MARGIN).min(STEP),
+                Some(_) => return,
             };
-            self.events.push(Event::PointerMoved(middle));
-            self.events.push(Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, dy),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-                modifiers: Modifiers::NONE,
-            });
-            self.frames(3);
+            self.wheel(middle, dy);
             if rect.is_some() && self.resting_rect(label) == rect {
                 return;
             }

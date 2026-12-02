@@ -569,10 +569,35 @@ fn definitions(lang: &str, families: &Families) -> FontDefinitions {
     fonts
         .families
         .insert(FontFamily::Name(crate::ui::theme::SEMIBOLD.into()), family);
-    for data in fonts.font_data.values_mut() {
-        Arc::make_mut(data).tweak.hinting_target = LIGHT_HINTING;
+    let code_only = code_only_fonts(&fonts);
+    for (name, data) in fonts.font_data.iter_mut() {
+        let tweak = &mut Arc::make_mut(data).tweak;
+        tweak.hinting_target = LIGHT_HINTING;
+        tweak.subpixel_binning = Some(!code_only.contains(name));
     }
     fonts
+}
+
+/// The fonts only the code font's family uses. The others, those of the interface, are placed
+/// at quarter pixels: light hinting keeps their linear advances, and snapping each glyph to a
+/// whole pixel instead leaves uneven gaps between letters, as in "sample s". Code text keeps
+/// whole pixels, as its columns are even anyway; egui never bins CJK glyphs, whatever the font.
+fn code_only_fonts(fonts: &FontDefinitions) -> std::collections::HashSet<String> {
+    let mono = FontFamily::Monospace;
+    let others: std::collections::HashSet<&String> = fonts
+        .families
+        .iter()
+        .filter(|(family, _)| **family != mono)
+        .flat_map(|(_, names)| names)
+        .collect();
+    fonts
+        .families
+        .get(&mono)
+        .into_iter()
+        .flatten()
+        .filter(|name| !others.contains(name))
+        .cloned()
+        .collect()
 }
 
 /// Whether the font's licence lets a PDF embed it as a report does: a subset of its outlines,

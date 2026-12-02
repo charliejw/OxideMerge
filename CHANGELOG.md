@@ -28,7 +28,7 @@ release on GitHub uses its section of this file as the release notes.
   the application no longer falls back to its built-in fonts where the fonts sit at other paths, as
   on openSUSE. The family lists every installed font, fixed-width ones first for code. The size is
   typed in points, to a tenth of a point: 6 pt to 24 pt on macOS and 18 pt elsewhere for the
-  interface, 6 to 40 pt for code. A *Scale* slider beside it sets the same size as 0.8×, 1×, 1.1×,
+  interface, 6 to 40 pt for code. A *Scale* slider beside it sets the same size as 0.9×, 1×, 1.1×,
   1.3× or 1.5× the desktop's, leaving out stops that the range makes the same size. A reset button
   goes back to the desktop's font, and a sample line shows the code font. Controls, icons and the
   folder list's columns grow with a bigger interface font so its text isn't cut off, and so does
