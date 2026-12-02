@@ -1315,20 +1315,38 @@ impl XmlTreeView {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::secondary_controls(ui);
-                ui.menu_button(tr("analysis.tree_columns"), |ui| {
-                    widgets::menu_scroll(ui, |ui| {
-                        for column in &table.columns {
-                            let mut on = !self.collection_hidden.contains(column);
-                            if widgets::checkbox(ui, &mut on, column).changed() {
-                                if on {
-                                    self.collection_hidden.remove(column);
-                                } else {
-                                    self.collection_hidden.insert(column.clone());
+                // A chip, as the other toolbars' choices are: how many columns are shown.
+                let shown = table
+                    .columns
+                    .iter()
+                    .filter(|c| !self.collection_hidden.contains(*c))
+                    .count();
+                let chip = ui.push_id("tree_columns", |ui| {
+                    widgets::chip_button(
+                        ui,
+                        widgets::Icon::Table,
+                        tr("analysis.tree_columns"),
+                        &format!("{shown}/{}", table.columns.len()),
+                        true,
+                    )
+                });
+                egui::Popup::from_toggle_button_response(&chip.inner)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .frame(widgets::pick_frame(ui))
+                    .show(|ui| {
+                        widgets::menu_scroll(ui, |ui| {
+                            for column in &table.columns {
+                                let mut on = !self.collection_hidden.contains(column);
+                                if widgets::checkbox(ui, &mut on, column).changed() {
+                                    if on {
+                                        self.collection_hidden.remove(column);
+                                    } else {
+                                        self.collection_hidden.insert(column.clone());
+                                    }
                                 }
                             }
-                        }
+                        });
                     });
-                });
             });
         });
         if table.nested {

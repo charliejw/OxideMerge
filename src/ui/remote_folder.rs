@@ -484,22 +484,33 @@ impl RemoteFolder {
                     widgets::checkbox(ui, &mut self.options.recursive, tr("label.recursive"))
                         .changed();
                 ui.add_space(6.0);
-                let label = self.method.key();
-                egui::ComboBox::from_id_salt("remote_contents_method")
-                    .icon(widgets::combo_chevron)
-                    .selected_text(tr(label))
-                    .show_ui(ui, |ui| {
-                        for method in [CompareMethod::FullContents, CompareMethod::BinaryContents] {
-                            if ui
-                                .selectable_value(&mut self.method, method, tr(method.key()))
-                                .changed()
-                            {
-                                self.verified.clear();
-                                self.verified_options = None;
-                                self.counts = None;
-                            }
-                        }
-                    });
+                // A chip, as the folder toolbar's compare method is.
+                const METHODS: [CompareMethod; 2] =
+                    [CompareMethod::FullContents, CompareMethod::BinaryContents];
+                let chip = ui.push_id("remote_contents_method", |ui| {
+                    widgets::chip_button(
+                        ui,
+                        Icon::Method,
+                        tr("label.method"),
+                        tr(self.method.key()),
+                        true,
+                    )
+                });
+                let names = METHODS.map(|m| tr(m.key()));
+                if let Some(i) = widgets::chip_popup(
+                    ui,
+                    &chip.inner,
+                    &names,
+                    |i| METHODS[i] == self.method,
+                    false,
+                ) {
+                    if METHODS[i] != self.method {
+                        self.method = METHODS[i];
+                        self.verified.clear();
+                        self.verified_options = None;
+                        self.counts = None;
+                    }
+                }
                 widgets::toolbar_sep(ui);
                 open = widgets::bar_button(
                     ui,

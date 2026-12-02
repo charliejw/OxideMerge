@@ -1243,10 +1243,8 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
                     .as_ref()
                     .and_then(|e| e.original.as_ref())
                     .is_some_and(|o| o.path == set.path);
-                if ui
-                    .add(egui::Button::new(tr("btn.edit")).selected(editing))
-                    .clicked()
-                {
+                // Small buttons inside the list, as the Filters dialog's are.
+                if widgets::compact_toggle_button(ui, editing, tr("btn.edit")).clicked() {
                     edit = Some(Some(set.clone()));
                 }
                 let confirming = d.rule_delete.as_deref() == Some(set.name.as_str());
@@ -1255,7 +1253,7 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
                 } else {
                     "cmd.delete"
                 });
-                if ui.button(label).clicked() {
+                if widgets::compact_button(ui, label).clicked() {
                     if confirming {
                         delete = Some(set.clone());
                     } else {
@@ -1268,20 +1266,20 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
     // Wrapped, as the labels are long in some languages: one row would widen the dialog past
     // a small window.
     ui.horizontal_wrapped(|ui| {
-        // Framed like the buttons beside it, as "New filter..." is in the Filters dialog.
-        if ui.button(tr("rules.new")).clicked() {
+        // The same buttons as the Filters dialog's row of actions.
+        if widgets::bar_secondary_button(ui, tr("rules.new")).clicked() {
             edit = Some(None);
         }
-        if ui.button(tr("rules.open_folder")).clicked() {
+        if widgets::bar_secondary_button(ui, tr("rules.open_folder")).clicked() {
             if let Some(dir) = rules::dir() {
                 d.rule_error = open_folder(&dir).err();
             }
         }
-        if ui.button(tr("filters.reload")).clicked() {
+        if widgets::bar_secondary_button(ui, tr("filters.reload")).clicked() {
             d.rule_sets = rules::list();
         }
         ui.separator();
-        if ui.button(tr("rules.import")).clicked() {
+        if widgets::bar_secondary_button(ui, tr("rules.import")).clicked() {
             let files = rfd::FileDialog::new()
                 .set_title(tr("rules.import"))
                 .add_filter(tr("rules.file_type"), &[rules::EXT])
@@ -1293,9 +1291,11 @@ fn rules_options(ui: &mut egui::Ui, d: &mut OptionsDialog) {
         // A plain disabled button when there is nothing to export: a disabled menu needs a
         // nested layout, which a wrapped row squeezes into a narrow column.
         if d.rule_sets.is_empty() {
-            ui.add_enabled(false, egui::Button::new(tr("rules.export")));
+            widgets::bar_secondary_button_enabled(ui, false, tr("rules.export"));
         } else {
-            ui.menu_button(tr("rules.export"), |ui| {
+            let export_button = widgets::bar_secondary_button(ui, tr("rules.export"));
+            egui::Popup::menu(&export_button).show(|ui| {
+                widgets::menu_setup(ui);
                 widgets::menu_scroll(ui, |ui| {
                     for set in &d.rule_sets {
                         if ui.button(&set.name).clicked() {
@@ -13401,8 +13401,9 @@ impl OxideMergeApp {
                                     font_settings(ui, c);
                                     widgets::slider(
                                         ui,
-                                        egui::Slider::new(&mut c.tab_size, 1..=16)
-                                            .text(tr("opt.tab_size")),
+                                        &mut c.tab_size,
+                                        1..=16,
+                                        tr("opt.tab_size"),
                                     );
                                     ui.label(egui::RichText::new(tr("view.layout")).strong());
                                     for layout in TextLayout::ALL {
@@ -13643,31 +13644,31 @@ impl OxideMergeApp {
                                     .on_disabled_hover_text(tr("opt.structured_equal_hint"));
                                     widgets::slider(
                                         ui,
-                                        egui::Slider::new(&mut f.time_tolerance_secs, 0..=10)
-                                            .text(tr("opt.time_tolerance")),
+                                        &mut f.time_tolerance_secs,
+                                        0..=10,
+                                        tr("opt.time_tolerance"),
                                     );
-                                    widgets::slider(
-                                        ui,
-                                        egui::Slider::new(&mut f.threads, 0..=32)
-                                            .text(tr("opt.threads")),
-                                    );
+                                    widgets::slider(ui, &mut f.threads, 0..=32, tr("opt.threads"));
                                 }
                                 OptTab::Media => {
                                     let c = &mut d.cfg;
                                     widgets::slider(
                                         ui,
-                                        egui::Slider::new(&mut c.image_threshold, 0..=255)
-                                            .text(tr("img.threshold")),
+                                        &mut c.image_threshold,
+                                        0..=255,
+                                        tr("img.threshold"),
                                     );
                                     widgets::slider(
                                         ui,
-                                        egui::Slider::new(&mut c.image_block, 1..=128)
-                                            .text(tr("img.block_size")),
+                                        &mut c.image_block,
+                                        1..=128,
+                                        tr("img.block_size"),
                                     );
                                     widgets::slider(
                                         ui,
-                                        egui::Slider::new(&mut c.binary_bytes_per_line, 4..=64)
-                                            .text(tr("opt.bytes_per_line")),
+                                        &mut c.binary_bytes_per_line,
+                                        4..=64,
+                                        tr("opt.bytes_per_line"),
                                     );
                                 }
                                 OptTab::Plugins => {
@@ -13681,7 +13682,7 @@ impl OxideMergeApp {
                                     ui.label(tr("opt.unpackers_hint"));
                                     ui.horizontal_wrapped(|ui| {
                                         for (name, preset) in Unpacker::presets() {
-                                            if ui.button(name).clicked() {
+                                            if widgets::bar_secondary_button(ui, name).clicked() {
                                                 d.cfg.unpackers.push(preset);
                                             }
                                         }
@@ -13888,7 +13889,7 @@ impl OxideMergeApp {
                                     .map(|p| p.display().to_string())
                                     .unwrap_or_else(|| tr("filters.builtin").into()),
                             );
-                            if ui.button(tr("filters.use")).clicked() {
+                            if widgets::compact_button(ui, tr("filters.use")).clicked() {
                                 apply = Some(format!("{FLT_PREFIX}{}", f.name));
                             }
                             ui.end_row();
@@ -13896,7 +13897,7 @@ impl OxideMergeApp {
                     });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button(tr("filters.new")).clicked() {
+                    if widgets::bar_secondary_button(ui, tr("filters.new")).clicked() {
                         if let Some(dir) = crate::config::config_dir().map(|d| d.join("Filters")) {
                             let mut k = 1;
                             let mut path = dir.join("MyFilter.flt");
@@ -13919,19 +13920,18 @@ impl OxideMergeApp {
                             }
                         }
                     }
-                    if ui.button(tr("filters.open_folder")).clicked() {
+                    if widgets::bar_secondary_button(ui, tr("filters.open_folder")).clicked() {
                         if let Some(dir) = crate::config::config_dir().map(|d| d.join("Filters")) {
                             failed = open_folder(&dir).err();
                         }
                     }
-                    if ui.button(tr("filters.reload")).clicked() {
+                    if widgets::bar_secondary_button(ui, tr("filters.reload")).clicked() {
                         reload = true;
                     }
                 });
                 ui.horizontal(|ui| {
                     ui.label(format!("{}: {}", tr("filters.current"), self.cfg.filter));
-                    if ui
-                        .add_enabled(can_clear, egui::Button::new(tr("filters.clear")))
+                    if widgets::bar_secondary_button_enabled(ui, can_clear, tr("filters.clear"))
                         .clicked()
                     {
                         apply = Some(default_filter.clone());
@@ -14012,7 +14012,12 @@ impl OxideMergeApp {
                     );
                     ui.end_row();
                     ui.label(tr("patch.context_lines"));
-                    widgets::slider(ui, egui::Slider::new(&mut d.context, 0..=20));
+                    widgets::unlabeled_slider(
+                        ui,
+                        tr("patch.context_lines"),
+                        &mut d.context,
+                        0..=20,
+                    );
                     ui.end_row();
                 });
             widgets::dialog_footer(ui, |ui| {

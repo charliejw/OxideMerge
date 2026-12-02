@@ -7701,35 +7701,31 @@ impl TextView {
             } else {
                 eol.label().to_string()
             };
-            egui::ComboBox::from_id_salt((self.id, "eol", p))
-                .icon(widgets::combo_chevron)
-                .selected_text(eol_label)
-                .width(58.0)
-                .show_ui(ui, |ui| {
-                    for e in [Eol::CrLf, Eol::Lf, Eol::Cr] {
-                        if ui.selectable_label(e == eol, e.label()).clicked() {
-                            eol_choice = Some(e);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tr("tip.eol"));
-            egui::ComboBox::from_id_salt((self.id, "enc", p))
-                .icon(widgets::combo_chevron)
-                .selected_text(format!("{enc_name}{bom}"))
-                .width(96.0)
-                .show_ui(ui, |ui| {
-                    for e in COMMON_ENCODINGS {
-                        if ui
-                            .selectable_label(enc_name.eq_ignore_ascii_case(e), *e)
-                            .clicked()
-                        {
-                            enc_choice = TextEncoding::from_label(e);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tr("tip.encoding"));
+            // Chips like the folder toolbar's choices, in the footer's small text.
+            const EOLS: [Eol; 3] = [Eol::CrLf, Eol::Lf, Eol::Cr];
+            let chip = ui.push_id((self.id, "eol", p), |ui| {
+                widgets::chip_select(ui, tr("tip.eol"), &eol_label, 58.0)
+                    .on_hover_text(tr("tip.eol"))
+            });
+            let labels = EOLS.map(Eol::label);
+            if let Some(i) =
+                widgets::chip_popup(ui, &chip.inner, &labels, |i| EOLS[i] == eol, false)
+            {
+                eol_choice = Some(EOLS[i]);
+            }
+            let chip = ui.push_id((self.id, "enc", p), |ui| {
+                widgets::chip_select(ui, tr("tip.encoding"), &format!("{enc_name}{bom}"), 96.0)
+                    .on_hover_text(tr("tip.encoding"))
+            });
+            if let Some(i) = widgets::chip_popup(
+                ui,
+                &chip.inner,
+                COMMON_ENCODINGS,
+                |i| enc_name.eq_ignore_ascii_case(COMMON_ENCODINGS[i]),
+                false,
+            ) {
+                enc_choice = TextEncoding::from_label(COMMON_ENCODINGS[i]);
+            }
             let count = self.panes[p].doc.lines.len();
             let line = self
                 .cursor_row
@@ -9148,19 +9144,23 @@ impl TextView {
             .unwrap_or(1)
             .max(names.len());
         ui.horizontal_wrapped(|ui| {
-            ui.label(tr("table.match_by"));
+            // Chips with their captions, as the folder toolbar's choices are.
             let mut by_key = self.table_match.by_key();
-            egui::ComboBox::from_id_salt(self.id.with("match_by"))
-                .icon(widgets::combo_chevron)
-                .selected_text(tr(if by_key {
-                    "table.match_keys"
-                } else {
-                    "table.match_position"
-                }))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut by_key, false, tr("table.match_position"));
-                    ui.selectable_value(&mut by_key, true, tr("table.match_keys"));
-                });
+            let ways = [tr("table.match_position"), tr("table.match_keys")];
+            let chip = ui.push_id(self.id.with("match_by"), |ui| {
+                widgets::chip_button(
+                    ui,
+                    Icon::Table,
+                    tr("table.match_by"),
+                    ways[usize::from(by_key)],
+                    true,
+                )
+            });
+            if let Some(i) =
+                widgets::chip_popup(ui, &chip.inner, &ways, |i| (i == 1) == by_key, false)
+            {
+                by_key = i == 1;
+            }
             if by_key != self.table_match.by_key() {
                 if by_key {
                     self.table_match.header = true;
@@ -9178,9 +9178,19 @@ impl TextView {
                 .iter()
                 .map(|k| key_label(k, &names))
                 .collect();
-            ui.menu_button(
-                format!("{}: {}", tr("table.choose_keys"), chosen.join(" + ")),
-                |ui| {
+            let chip = ui.push_id(self.id.with("match_keys"), |ui| {
+                widgets::chip_button(
+                    ui,
+                    Icon::Check,
+                    tr("table.choose_keys"),
+                    &chosen.join(" + "),
+                    true,
+                )
+            });
+            egui::Popup::from_toggle_button_response(&chip.inner)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .frame(widgets::pick_frame(ui))
+                .show(|ui| {
                     widgets::menu_scroll(ui, |ui| {
                         let listed: Vec<KeyColumn> = (0..width)
                             .map(|column| key_column(&names, column, self.table_match.header))
@@ -9204,15 +9214,15 @@ impl TextView {
                             }
                         }
                     })
-                },
-            );
+                });
             // The settings seldom changed are a click away, so the bar stays on one line.
-            egui::containers::menu::MenuButton::new(tr("table.options"))
-                .config(
-                    egui::containers::menu::MenuConfig::new()
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
-                )
-                .ui(ui, |ui| {
+            let chip = ui.push_id(self.id.with("match_options"), |ui| {
+                widgets::chip_button(ui, Icon::Settings, tr("table.options"), "", true)
+            });
+            egui::Popup::from_toggle_button_response(&chip.inner)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .frame(widgets::pick_frame(ui))
+                .show(|ui| {
                     let mut header = self.table_match.header;
                     if widgets::checkbox(ui, &mut header, tr("table.header_row")).changed() {
                         self.table_match.header = header;
@@ -10030,13 +10040,9 @@ impl TextView {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             for (i, tab) in tabs.iter().enumerate() {
+                                // Chips, as the other choices of one of several are.
                                 let on = i == self.table.sheet;
-                                let text = if on {
-                                    RichText::new(tab).strong()
-                                } else {
-                                    RichText::new(tab)
-                                };
-                                if ui.selectable_label(on, text).clicked() {
+                                if widgets::filter_chip(ui, on, tab, None, None).clicked() {
                                     pick = Some(i);
                                 }
                             }
@@ -11775,11 +11781,13 @@ impl TextView {
         let pages = count.div_ceil(PAGE).max(1);
         self.semantic_page = self.semantic_page.min(pages - 1);
         ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.semantic_page > 0, egui::Button::new("←"))
-                .on_hover_text(tr("btn.prev_page"))
-                .on_disabled_hover_text(tr("btn.prev_page"))
-                .clicked()
+            if widgets::icon_button_enabled(
+                ui,
+                self.semantic_page > 0,
+                Icon::ChevronLeft,
+                tr("btn.prev_page"),
+            )
+            .clicked()
             {
                 self.semantic_page -= 1;
             }
@@ -11790,11 +11798,13 @@ impl TextView {
                 pages,
                 count
             ));
-            if ui
-                .add_enabled(self.semantic_page + 1 < pages, egui::Button::new("→"))
-                .on_hover_text(tr("btn.next_page"))
-                .on_disabled_hover_text(tr("btn.next_page"))
-                .clicked()
+            if widgets::icon_button_enabled(
+                ui,
+                self.semantic_page + 1 < pages,
+                Icon::ChevronRight,
+                tr("btn.next_page"),
+            )
+            .clicked()
             {
                 self.semantic_page += 1;
             }
@@ -11913,7 +11923,8 @@ impl TextView {
         let mut avail = full;
         avail.max.y -= detail_h;
         let header_h = 36.0;
-        let footer_h = 28.0;
+        // Grows with the chips in it, as toolbars do with a bigger interface font.
+        let footer_h = 28.0 + theme::grow();
         let wrap = self.wrap && !self.table_mode;
         let hbar_h = if wrap { 0.0 } else { 12.0 };
         let loc_w = if cfg.show_location_pane {
@@ -12099,8 +12110,9 @@ impl TextView {
                 .then(|| pane_shared[p].get(v as usize).copied())
                 .flatten()
         };
-        let hover_v = ui
-            .input(|i| i.pointer.hover_pos())
+        // Not under a menu or popup open over the compare: the rows there aren't hovered.
+        let hover_pos = widgets::pointer_on_layer(ui);
+        let hover_v = hover_pos
             .filter(|p| body_rect.contains(*p))
             .and_then(|p| line_at(pane_at(p.x), p.y));
         let hover_block = hover_v
@@ -12114,10 +12126,7 @@ impl TextView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
-        if let Some(pos) = ui
-            .input(|i| i.pointer.hover_pos())
-            .filter(|p| body_rect.contains(*p))
-        {
+        if let Some(pos) = hover_pos.filter(|p| body_rect.contains(*p)) {
             let p = pane_at(pos.x);
             let in_gutter = pos.x - (content_left + p as f32 * pane_step) < gutter_w;
             let note = match hover_v.map(|v| self.layout.lines[v]) {
@@ -12816,7 +12825,7 @@ impl TextView {
                 let right = span(div + 1);
                 let selected = self.cur_block == Some(b) || hover_block == Some(b);
                 let insertion = blk.ranges[div].is_empty() || blk.ranges[div + 1].is_empty();
-                let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| {
+                let pointer = hover_pos.filter(|p| {
                     gap.contains(*p) && p.y >= left.0.min(right.0) && p.y <= left.1.max(right.1)
                 });
                 let selected = selected || pointer.is_some();

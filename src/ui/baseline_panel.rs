@@ -437,7 +437,11 @@ impl BaselinePanel {
                                                 "baseline.renamed_from",
                                                 &[("path", old.clone()), ("n", n.to_string())],
                                             ));
-                                            if ui.small_button(tr("baseline.not_rename")).clicked()
+                                            if widgets::compact_button(
+                                                ui,
+                                                tr("baseline.not_rename"),
+                                            )
+                                            .clicked()
                                             {
                                                 resplit = Some(change.path.clone());
                                             }
@@ -460,12 +464,14 @@ impl BaselinePanel {
                         }
                     });
                 if !self.split.is_empty()
-                    && ui
-                        .small_button(trf(
+                    && widgets::compact_button(
+                        ui,
+                        &trf(
                             "baseline.restore_renames",
                             &[("n", self.split.len().to_string())],
-                        ))
-                        .clicked()
+                        ),
+                    )
+                    .clicked()
                 {
                     restore = true;
                 }
@@ -518,11 +524,12 @@ impl BaselinePanel {
                                         }
                                     }
                                     if self.review_links
-                                        && ui.small_button(tr("impact.review")).clicked()
+                                        && widgets::compact_button(ui, tr("impact.review"))
+                                            .clicked()
                                     {
                                         self.review_request = Some(finding.evidence.path.clone());
                                     }
-                                    if ui.small_button(tr("impact.dismiss")).clicked() {
+                                    if widgets::compact_button(ui, tr("impact.dismiss")).clicked() {
                                         self.dismissed.insert(finding.id.clone());
                                     }
                                 });

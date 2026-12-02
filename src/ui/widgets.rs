@@ -487,6 +487,25 @@ pub fn compact_button(ui: &mut Ui, label: &str) -> Response {
     )
 }
 
+/// [`compact_button`] that stays highlighted while `on`, as the row being edited; framed like
+/// the compact buttons beside it while off.
+pub fn compact_toggle_button(ui: &mut Ui, on: bool, label: &str) -> Response {
+    paint_button(
+        ui,
+        None,
+        label,
+        label,
+        FontId::proportional(theme::size::small()),
+        Vec2::new(0.0, 24.0),
+        if on {
+            Look::Toggle(true)
+        } else {
+            Look::Secondary
+        },
+        true,
+    )
+}
+
 /// [`compact_button`] led by an icon.
 pub fn compact_icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     paint_button(
@@ -504,6 +523,12 @@ pub fn compact_icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
 /// [`secondary_button`] at the height of a bar's other controls ([`toggle_button`], a text
 /// field), for a row of them rather than a dialog's footer.
 pub fn bar_secondary_button(ui: &mut Ui, label: &str) -> Response {
+    bar_secondary_button_enabled(ui, true, label)
+}
+
+/// [`bar_secondary_button`] that can't be used unless `enabled`: drawn disabled in place,
+/// without the nested layout of `add_enabled_ui`, which a wrapped row squeezes into a column.
+pub fn bar_secondary_button_enabled(ui: &mut Ui, enabled: bool, label: &str) -> Response {
     paint_button(
         ui,
         None,
@@ -512,7 +537,7 @@ pub fn bar_secondary_button(ui: &mut Ui, label: &str) -> Response {
         FontId::proportional(theme::size::control()),
         Vec2::new(0.0, 28.0),
         Look::Secondary,
-        true,
+        enabled,
     )
 }
 
@@ -1033,7 +1058,7 @@ pub fn stop_slider(
                 .layout_no_wrap(l.clone(), FontId::proportional(font), Color32::PLACEHOLDER)
         })
         .collect();
-    const HANDLE: f32 = 8.0;
+    const HANDLE: f32 = SLIDER_HANDLE;
     let label_h = galleys.first().map_or(0.0, |g| g.size().y);
     let track_h = 2.0 * HANDLE + 4.0;
     // Room at the ends for half of the first and last labels.
@@ -1179,8 +1204,10 @@ pub fn chip_button(
     show_label: bool,
 ) -> Response {
     let p = pal(ui);
-    let caption = if show_label {
+    let caption = if show_label && !value.is_empty() {
         format!("{label}  ")
+    } else if show_label {
+        label.to_string()
     } else {
         String::new()
     };
@@ -1199,7 +1226,13 @@ pub fn chip_button(
     let w =
         8.0 + icon_w + 5.0 + label_g.size().x + value_g.size().x.min(260.0) + 4.0 + chevron_w + 6.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0 + theme::grow()), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{label} {value}")));
+    // Named by its caption alone when it shows no value, as a menu of settings.
+    let name = if value.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label} {value}")
+    };
+    resp.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, &name));
     if ui.is_rect_visible(rect) {
         let fill = if resp.is_pointer_button_down_on() {
             p.control_active
@@ -1242,6 +1275,77 @@ pub fn chip_button(
         focus_ring(ui, &resp, rect, theme::radius::XL);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The chip of a choice on its own, named `name` for screen readers: its `value` and a chevron,
+/// at least `min_width` wide, as compact as a [`chip_button`] and in its shape, for rows of
+/// small text such as a pane's footer; clicking it opens the choices, as in [`chip_popup`].
+pub fn chip_select(ui: &mut Ui, name: &str, value: &str, min_width: f32) -> Response {
+    let p = pal(ui);
+    let value_g = ui.painter().layout_no_wrap(
+        value.to_string(),
+        FontId::proportional(theme::size::small()),
+        p.text,
+    );
+    let chevron_w = theme::icon_px(12.0);
+    let w = (10.0 + value_g.size().x.min(260.0) + 4.0 + chevron_w + 6.0).max(min_width);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0 + theme::grow()), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{name} {value}")));
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.is_pointer_button_down_on() {
+            p.control_active
+        } else if resp.hovered() || resp.has_focus() {
+            p.control_hover
+        } else {
+            p.control
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, theme::radius::XL, fill);
+        let y = rect.center().y;
+        let value_rect = Rect::from_min_max(
+            egui::pos2(rect.left(), rect.top()),
+            egui::pos2(rect.right() - 10.0 - chevron_w, rect.bottom()),
+        );
+        painter.with_clip_rect(value_rect).galley(
+            egui::pos2(rect.left() + 10.0, y - value_g.size().y / 2.0),
+            value_g,
+            p.text,
+        );
+        let chevron = Rect::from_center_size(
+            egui::pos2(rect.right() - 8.0 - chevron_w / 2.0, y),
+            Vec2::splat(chevron_w),
+        );
+        icons::paint(painter, chevron, Icon::Next, p.text_dim);
+        focus_ring(ui, &resp, rect, theme::radius::XL);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The pick list a [`chip_select`] opens: one row per choice of `choices`, the one `on` checked;
+/// the index of the row clicked, which closes it.
+pub fn chip_popup(
+    ui: &Ui,
+    chip: &Response,
+    choices: &[&str],
+    on: impl Fn(usize) -> bool,
+    mono: bool,
+) -> Option<usize> {
+    let mut picked = None;
+    egui::Popup::from_toggle_button_response(chip)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .frame(pick_frame(ui))
+        .show(|ui| {
+            let width = pick_width(ui, choices.iter().copied(), chip.rect.width(), 360.0);
+            pick_list(ui, width, |ui| {
+                for (i, choice) in choices.iter().enumerate() {
+                    if pick_row(ui, on(i), None, choice, mono).clicked() {
+                        picked = Some(i);
+                        ui.close();
+                    }
+                }
+            });
+        });
+    picked
 }
 
 /// Single-line text field with a search icon in front and a clear button once it has text.
@@ -1843,15 +1947,160 @@ pub fn dialog_footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// Where the pointer is, if it is over `ui`'s layer: not when a menu, popup or window open over
+/// it there takes the pointer, so what is under that isn't drawn hovered.
+pub fn pointer_on_layer(ui: &Ui) -> Option<egui::Pos2> {
+    ui.ctx()
+        .pointer_hover_pos()
+        .filter(|&p| ui.ctx().layer_id_at(p) == Some(ui.layer_id()))
+}
+
 /// Width of a slider's value box: three digits, so the labels after a column of sliders line
 /// up whatever their values.
 const SLIDER_VALUE_WIDTH: f32 = 40.0;
 
-/// Adds `slider` with a value box of [`SLIDER_VALUE_WIDTH`].
-pub fn slider(ui: &mut Ui, slider: egui::Slider) -> Response {
-    ui.scope(|ui| {
-        ui.spacing_mut().interact_size.x = SLIDER_VALUE_WIDTH;
-        ui.add(slider)
+/// Radius of a slider's handle, in [`slider`] and [`stop_slider`] alike.
+const SLIDER_HANDLE: f32 = 8.0;
+
+/// A slider over `range`, drawn like [`stop_slider`] (an accent track up to a ringed handle),
+/// then a value box of [`SLIDER_VALUE_WIDTH`] to type or drag the value in, then `text` when it
+/// isn't empty; both are read out by `text`. Integer values move in whole steps; with focus, the arrow keys step by one.
+/// The returned response is changed when the value is.
+pub fn slider<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    text: &str,
+) -> Response {
+    slider_named(ui, value, range, text, true)
+}
+
+/// [`slider`] without its text after it, for a slider captioned beside it (a grid's label
+/// column): `name` is what a screen reader calls it.
+pub fn unlabeled_slider<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+) -> Response {
+    slider_named(ui, value, range, name, false)
+}
+
+fn slider_named<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    name: &str,
+    show_name: bool,
+) -> Response {
+    let p = pal(ui);
+    let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
+    let integral = N::INTEGRAL;
+    let set = |v: f64| {
+        let v = v.clamp(lo.min(hi), hi.max(lo));
+        N::from_f64(if integral { v.round() } else { v })
+    };
+    ui.horizontal(|ui| {
+        let h = ui.spacing().interact_size.y.max(2.0 * SLIDER_HANDLE + 4.0);
+        let (rect, mut resp) = ui.allocate_exact_size(
+            Vec2::new(ui.spacing().slider_width, h),
+            Sense::click_and_drag(),
+        );
+        let left = rect.left() + SLIDER_HANDLE;
+        let span = (rect.width() - 2.0 * SLIDER_HANDLE).max(1.0);
+        let before = value.to_f64();
+        if resp.clicked() || resp.drag_started() {
+            resp.request_focus();
+        }
+        if let Some(pos) = resp.interact_pointer_pos() {
+            if resp.clicked() || resp.dragged() {
+                let t = ((pos.x - left) / span).clamp(0.0, 1.0) as f64;
+                *value = set(lo + t * (hi - lo));
+            }
+        }
+        if resp.has_focus() {
+            // The arrow keys move the slider, not the focus.
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    resp.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                );
+            });
+            let step = if integral { 1.0 } else { (hi - lo) / 100.0 };
+            let dir = ui.input(|i| {
+                let back =
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown);
+                let on = i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp);
+                f64::from(i8::from(on) - i8::from(back))
+            });
+            if dir != 0.0 {
+                *value = set(value.to_f64() + dir * step * (hi - lo).signum());
+            }
+        }
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let y = rect.center().y;
+            let t = if hi == lo {
+                0.0
+            } else {
+                ((value.to_f64() - lo) / (hi - lo)).clamp(0.0, 1.0) as f32
+            };
+            let hx = left + span * t;
+            let track = |a: f32, b: f32, color: Color32| {
+                painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(a, y - 2.0), egui::pos2(b, y + 2.0)),
+                    2.0,
+                    color,
+                );
+            };
+            track(left, left + span, p.control_active);
+            track(left, hx, p.accent);
+            let hovered = resp.hovered() || resp.dragged();
+            painter.circle(
+                egui::pos2(hx, y),
+                if hovered {
+                    SLIDER_HANDLE + 1.0
+                } else {
+                    SLIDER_HANDLE
+                },
+                p.surface,
+                Stroke::new(2.0_f32, p.accent),
+            );
+            if resp.has_focus() {
+                focus_ring(
+                    ui,
+                    &resp,
+                    Rect::from_center_size(egui::pos2(hx, y), Vec2::splat(2.0 * SLIDER_HANDLE)),
+                    SLIDER_HANDLE as u8,
+                );
+            }
+        }
+        let boxed = ui
+            .scope(|ui| {
+                ui.spacing_mut().interact_size.x = SLIDER_VALUE_WIDTH;
+                ui.add(egui::DragValue::new(value).range(range))
+            })
+            .inner
+            // Read out as the setting it edits, not just as a number.
+            .labelled_by(resp.id);
+        // After the value box, which may have changed the value this frame.
+        let (shown, enabled) = (value.to_f64(), ui.is_enabled());
+        resp.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Slider, enabled, name);
+            info.value = Some(shown);
+            info
+        });
+        if show_name && !name.is_empty() {
+            ui.label(name);
+        }
+        if value.to_f64() != before {
+            resp.mark_changed();
+        }
+        resp | boxed
     })
     .inner
 }
@@ -2495,6 +2744,47 @@ mod tests {
         });
         out.textures_delta.clear();
         first
+    }
+
+    /// The pointer over a popup open above a view is not over the view.
+    #[test]
+    fn the_pointer_under_a_popup_is_not_on_the_layer_below() {
+        let ctx = egui::Context::default();
+        let frame = |at: egui::Pos2| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let mut seen = None;
+            let mut out = ctx.run_ui(raw, |ui| {
+                seen = pointer_on_layer(ui);
+                egui::Area::new(egui::Id::unique("popup"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(egui::pos2(10.0, 10.0))
+                    .show(ui.ctx(), |ui| {
+                        ui.allocate_space(egui::vec2(100.0, 100.0));
+                    });
+            });
+            out.textures_delta.clear();
+            seen
+        };
+        // A few frames each: a new area is sized, unseen, before it is shown.
+        let popup = egui::pos2(50.0, 50.0);
+        let mut seen = None;
+        for _ in 0..3 {
+            seen = frame(popup);
+        }
+        assert_eq!(seen, None);
+        let beside = egui::pos2(300.0, 200.0);
+        let mut seen = None;
+        for _ in 0..3 {
+            seen = frame(beside);
+        }
+        assert_eq!(seen, Some(beside));
     }
 
     #[test]

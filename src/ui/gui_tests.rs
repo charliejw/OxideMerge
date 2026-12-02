@@ -7758,7 +7758,7 @@ fn arrow_down_from_a_row_that_is_not_listed_selects_the_next_listed_row() {
         "table_arrow_from_unlisted",
         compare(&[dir.path().join("left.csv"), dir.path().join("right.csv")]),
     );
-    gui.click("Position");
+    gui.click("Match rows by Position");
     gui.click("Key columns");
     assert_eq!(
         gui.text_view().selected_record(1),
@@ -7807,8 +7807,8 @@ fn table_rows_matched_by_key_from_the_toolbar_copy_and_reopen_from_a_project() {
         "table_match_by_key",
         compare(&[dir.path().join("left.csv"), dir.path().join("right.csv")]),
     );
-    assert!(gui.shows("Match rows by"));
-    gui.click("Position");
+    assert!(gui.shows("Match rows by Position"));
+    gui.click("Match rows by Position");
     gui.click("Key columns");
     assert!(gui.text_view().table_match.by_key());
     assert!(gui.shows_text("Modified  (1)") && gui.shows_text("Reordered  (2)"));
@@ -8513,6 +8513,48 @@ fn a_font_size_is_typed_or_picked_from_the_scale_stops() {
     gui.click(tr("btn.ok"));
     assert_eq!(gui.app.cfg.code_font.size, 0.0);
     assert_eq!(gui.app.cfg.code_font.scale_stop(system, &range), Some(1));
+}
+
+/// A setting's slider takes its value from where it is clicked, ends included, and steps by
+/// one from the arrow keys; its value box is named after it.
+#[test]
+fn a_setting_slider_is_clicked_or_stepped() {
+    let mut gui = Gui::start("setting_slider", None);
+    let slider = tr("opt.bytes_per_line");
+    let open = |gui: &mut Gui| {
+        gui.app.open_options(OptTab::Media);
+        gui.settle();
+    };
+    // The slider, not its label after it.
+    let rail = |gui: &Gui| {
+        gui.widgets
+            .iter()
+            .find(|w| w.role == accesskit::Role::Slider && named(w, slider))
+            .expect("the slider")
+            .rect
+    };
+
+    open(&mut gui);
+    // Its value box is read out as the same setting.
+    assert!(
+        gui.widgets
+            .iter()
+            .any(|w| w.role == accesskit::Role::SpinButton && named(w, slider)),
+        "the value box is named"
+    );
+    let rect = rail(&gui);
+    gui.click_at(egui::pos2(rect.left() + 1.0, rect.center().y));
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.binary_bytes_per_line, 4);
+
+    open(&mut gui);
+    let rect = rail(&gui);
+    gui.click_at(egui::pos2(rect.right() - 1.0, rect.center().y));
+    gui.key(Modifiers::NONE, Key::ArrowLeft);
+    gui.key(Modifiers::NONE, Key::ArrowLeft);
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.binary_bytes_per_line, 62);
+    assert!(gui.errors().is_empty(), "{:?}", gui.errors());
 }
 
 /// Scrolls the General page of Options until the layout setting is above the dialog's

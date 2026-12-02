@@ -1389,12 +1389,14 @@ impl BinaryView {
                         &[("n", self.moved.len().to_string())],
                     ));
                 widgets::toolbar_sep(ui);
-                if ui
-                    .add_enabled(
-                        self.moved_partner().is_some(),
-                        egui::Button::new(tr("binary.moved_partner")),
-                    )
-                    .clicked()
+                if widgets::bar_button(
+                    ui,
+                    self.moved_partner().is_some(),
+                    None,
+                    tr("binary.moved_partner"),
+                    false,
+                )
+                .clicked()
                 {
                     self.go_to_moved_partner();
                     ui.memory_mut(|m| m.request_focus(self.id.with("body")));

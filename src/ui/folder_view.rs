@@ -3106,8 +3106,8 @@ impl FolderView {
                         ui.label(self.items[*i].rel_path());
                         ui.colored_label(c.ui.warning, error.as_str());
                         ui.horizontal(|ui| {
-                            retry = ui.button(tr("btn.retry")).clicked();
-                            skip = ui.button(tr("btn.skip")).clicked();
+                            retry = widgets::secondary_button(ui, tr("btn.retry")).clicked();
+                            skip = widgets::secondary_button(ui, tr("btn.skip")).clicked();
                         });
                     });
                 }
