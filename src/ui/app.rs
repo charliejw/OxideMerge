@@ -778,8 +778,7 @@ fn font_family_pick(
                         .desired_width(width),
                 );
                 let query = search.trim().to_lowercase();
-                if ui
-                    .selectable_value(&mut choice.family, String::new(), system_name)
+                if widgets::combo_value(ui, &mut choice.family, String::new(), &system_name)
                     .clicked()
                 {
                     search.clear();
@@ -804,10 +803,7 @@ fn font_family_pick(
                 for f in first.chain(rest) {
                     found = true;
                     // A name is copied only once picked: the list may hold thousands.
-                    if ui
-                        .selectable_label(choice.family == f.name, &f.name)
-                        .clicked()
-                    {
+                    if widgets::combo_row(ui, choice.family == f.name, &f.name).clicked() {
                         choice.family.clone_from(&f.name);
                         search.clear();
                         ui.close();
@@ -6369,8 +6365,7 @@ impl OxideMergeApp {
                                         .show_ui(ui, |ui| {
                                             for (i, r) in self.cfg.recent_remotes.iter().enumerate()
                                             {
-                                                if ui
-                                                    .selectable_label(at == Some(i), r.label())
+                                                if widgets::combo_row(ui, at == Some(i), &r.label())
                                                     .clicked()
                                                 {
                                                     picked = Some(i);
@@ -6403,7 +6398,12 @@ impl OxideMergeApp {
                                 .width(220.0)
                                 .show_ui(ui, |ui| {
                                     for p in remote::Protocol::ALL {
-                                        ui.selectable_value(&mut protocol, p, protocol_name(p));
+                                        widgets::combo_value(
+                                            ui,
+                                            &mut protocol,
+                                            p,
+                                            protocol_name(p),
+                                        );
                                     }
                                 });
                             if protocol != d.protocol {
@@ -8638,7 +8638,7 @@ impl OxideMergeApp {
                         .width(440.0)
                         .show_ui(ui, |ui| {
                             for name in &d.names {
-                                ui.selectable_value(&mut d.target, name.clone(), name);
+                                widgets::combo_value(ui, &mut d.target, name.clone(), name);
                             }
                         });
                     ui.end_row();
@@ -12967,7 +12967,8 @@ impl OxideMergeApp {
                                         .width(28.0)
                                         .show_ui(ui, |ui| {
                                             for f in &filters {
-                                                if ui.selectable_label(d.filter == *f, f).clicked()
+                                                if widgets::combo_row(ui, d.filter == *f, f)
+                                                    .clicked()
                                                 {
                                                     d.filter = f.clone();
                                                 }
@@ -12985,7 +12986,7 @@ impl OxideMergeApp {
                                 .selected_text(tr(d.method.key()))
                                 .show_ui(ui, |ui| {
                                     for m in CompareMethod::ALL {
-                                        ui.selectable_value(&mut d.method, m, tr(m.key()));
+                                        widgets::combo_value(ui, &mut d.method, m, tr(m.key()));
                                     }
                                 });
                             ui.end_row();
@@ -13003,15 +13004,14 @@ impl OxideMergeApp {
                                 .width(row_width)
                                 .selected_text(shown)
                                 .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(d.rules.is_empty(), tr("rules.none"))
+                                    if widgets::combo_row(ui, d.rules.is_empty(), tr("rules.none"))
                                         .clicked()
                                     {
                                         d.rules.clear();
                                     }
                                     for name in &d.rule_names {
                                         let on = picked.as_ref() == Some(name);
-                                        if ui.selectable_label(on, name).clicked() {
+                                        if widgets::combo_row(ui, on, name).clicked() {
                                             d.rules = name.clone();
                                         }
                                     }
@@ -13357,13 +13357,15 @@ impl OxideMergeApp {
                                                 .unwrap_or_else(|| tr("lang.system").into()),
                                         )
                                         .show_ui(ui, |ui| {
-                                            ui.selectable_value(
+                                            widgets::combo_value(
+                                                ui,
                                                 &mut c.language,
                                                 String::new(),
                                                 tr("lang.system"),
                                             );
                                             for l in i18n::languages() {
-                                                ui.selectable_value(
+                                                widgets::combo_value(
+                                                    ui,
                                                     &mut c.language,
                                                     l.code.clone(),
                                                     &l.name,
@@ -13376,7 +13378,8 @@ impl OxideMergeApp {
                                             .selected_text(tr(c.theme.key()))
                                             .show_ui(ui, |ui| {
                                                 for m in ThemeMode::ALL {
-                                                    ui.selectable_value(
+                                                    widgets::combo_value(
+                                                        ui,
                                                         &mut c.theme,
                                                         m,
                                                         tr(m.key()),
@@ -13561,7 +13564,8 @@ impl OxideMergeApp {
                                                 DiffAlgorithm::Patience,
                                                 DiffAlgorithm::Lcs,
                                             ] {
-                                                ui.selectable_value(
+                                                widgets::combo_value(
+                                                    ui,
                                                     &mut o.algorithm,
                                                     a,
                                                     algorithm_name(a),
@@ -13576,17 +13580,20 @@ impl OxideMergeApp {
                                             InlineMode::Char => tr("opt.inline_char"),
                                         })
                                         .show_ui(ui, |ui| {
-                                            ui.selectable_value(
+                                            widgets::combo_value(
+                                                ui,
                                                 &mut o.inline,
                                                 InlineMode::Off,
                                                 tr("opt.inline_off"),
                                             );
-                                            ui.selectable_value(
+                                            widgets::combo_value(
+                                                ui,
                                                 &mut o.inline,
                                                 InlineMode::Word,
                                                 tr("opt.inline_word"),
                                             );
-                                            ui.selectable_value(
+                                            widgets::combo_value(
+                                                ui,
                                                 &mut o.inline,
                                                 InlineMode::Char,
                                                 tr("opt.inline_char"),
@@ -13617,7 +13624,12 @@ impl OxideMergeApp {
                                         .selected_text(tr(f.method.key()))
                                         .show_ui(ui, |ui| {
                                             for m in CompareMethod::ALL {
-                                                ui.selectable_value(&mut f.method, m, tr(m.key()));
+                                                widgets::combo_value(
+                                                    ui,
+                                                    &mut f.method,
+                                                    m,
+                                                    tr(m.key()),
+                                                );
                                             }
                                         });
                                     widgets::checkbox(ui, &mut f.recursive, tr("label.recursive"));

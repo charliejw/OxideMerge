@@ -10317,6 +10317,7 @@ impl TextView {
                                     edit_cell = Some((p, 0, column));
                                 }
                                 cell.context_menu(|ui| {
+                                    widgets::menu_setup(ui);
                                     if ui.button(tr("table.hide_column")).clicked() {
                                         hide = Some((p, column));
                                         ui.close();
@@ -10434,6 +10435,7 @@ impl TextView {
                                                 ui.weak("←");
                                             }
                                             cell.on_hover_text(tip).context_menu(|ui| {
+                                                widgets::menu_setup(ui);
                                                 if ui.button(tr("table.hide_column")).clicked() {
                                                     hide = Some((p, column));
                                                     ui.close();
@@ -10505,6 +10507,7 @@ impl TextView {
                                         }
                                     }
                                     cell.context_menu(|ui| {
+                                        widgets::menu_setup(ui);
                                         if let Some(r) = aligned.line(p) {
                                             if ui
                                                 .add_enabled(
@@ -10829,9 +10832,15 @@ impl TextView {
             let mut changed = false;
             ui.horizontal_wrapped(|ui| {
                 for state in State::ALL {
-                    if ui
-                        .selectable_label(decision.state == state, tr(state.key()))
-                        .clicked()
+                    // Chips, as the other choices of one of several are.
+                    if widgets::filter_chip(
+                        ui,
+                        decision.state == state,
+                        tr(state.key()),
+                        None,
+                        None,
+                    )
+                    .clicked()
                     {
                         decision.id = id.clone();
                         decision.fingerprint = id.clone();

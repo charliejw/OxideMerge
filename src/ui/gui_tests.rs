@@ -6316,6 +6316,49 @@ fn settings_defaults_preserve_saved_workspaces_session_data_and_themes() {
     assert_eq!(cfg.dark_colors, before.dark_colors);
 }
 
+/// A form's drop-down lists its choices as the chips' pick lists do: rows of one height,
+/// the chosen one checked, and a click picks one and closes the list.
+#[test]
+fn a_settings_drop_down_lists_pick_rows() {
+    use crate::core::folder::CompareMethod;
+    let mut gui = Gui::start("settings_drop_down_rows", None);
+    gui.app.open_options(OptTab::Folder);
+    gui.settle();
+    // The drop-down itself, not its label after it.
+    let combo = gui
+        .widgets
+        .iter()
+        .find(|w| w.role == accesskit::Role::ComboBox && named(w, tr("label.method")))
+        .expect("the drop-down")
+        .rect;
+    gui.click_at(combo.center());
+    let names = CompareMethod::ALL.map(|m| tr(m.key()));
+    let rows: Vec<_> = gui
+        .widgets
+        .iter()
+        .filter(|w| w.role == accesskit::Role::CheckBox && names.contains(&w.label.as_str()))
+        .map(|w| (w.label.clone(), w.rect.height(), w.toggled))
+        .collect();
+    assert_eq!(rows.len(), names.len(), "{rows:?}");
+    let height = super::widgets::pick_row_height();
+    assert!(rows.iter().all(|r| (r.1 - height).abs() < 0.5), "{rows:?}");
+    let chosen = tr(gui.app.cfg.folder.method.key());
+    assert!(
+        rows.iter()
+            .all(|r| (r.2 == Some(accesskit::Toggled::True)) == (r.0 == chosen)),
+        "only the method in use is checked: {rows:?}"
+    );
+    gui.click(tr(CompareMethod::Size.key()));
+    assert!(
+        !gui.widgets.iter().any(
+            |w| w.role == accesskit::Role::CheckBox && w.label == tr(CompareMethod::Date.key())
+        ),
+        "picking closes the list"
+    );
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.folder.method, CompareMethod::Size);
+}
+
 #[test]
 fn settings_pages_keep_independent_scroll_positions() {
     let mut gui = Gui::start("settings_page_scroll", None);

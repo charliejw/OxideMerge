@@ -2306,6 +2306,40 @@ fn pick_label(ui: &Ui, rect: Rect, label: &str, font: FontId, color: Color32, ri
     );
 }
 
+/// One choice in the list of an [`egui::ComboBox`] (called in its `show_ui`): a [`pick_row`],
+/// so a form's drop-downs list their choices as the chips' pick lists do. The list widens to
+/// show `label` whole.
+pub fn combo_row(ui: &mut Ui, on: bool, label: &str) -> Response {
+    let text = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            FontId::proportional(theme::size::control()),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x;
+    ui.set_min_width(pick_gutter() + text + 16.0);
+    ui.spacing_mut().item_spacing.y = 1.0;
+    pick_row(ui, on, None, label, false)
+}
+
+/// [`combo_row`] that sets `current` to `alternative` when clicked, as
+/// [`Ui::selectable_value`] does.
+pub fn combo_value<V: PartialEq>(
+    ui: &mut Ui,
+    current: &mut V,
+    alternative: V,
+    label: &str,
+) -> Response {
+    let mut r = combo_row(ui, *current == alternative, label);
+    if r.clicked() && *current != alternative {
+        *current = alternative;
+        r.mark_changed();
+    }
+    r
+}
+
 /// One choice of a pick list: tinted and checked when it is the one chosen (`on`), with
 /// `icon` in the check mark's place otherwise. `mono` shows a pattern or a path as typed.
 pub fn pick_row(ui: &mut Ui, on: bool, icon: Option<Icon>, label: &str, mono: bool) -> Response {
