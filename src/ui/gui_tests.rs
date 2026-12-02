@@ -306,10 +306,15 @@ impl Gui {
     /// the bottom edge and below the toolbars and headers over the list, unless the list goes no
     /// further. A list only draws the rows in view, so one not drawn yet is further down.
     fn scroll_to(&mut self, label: &str) {
-        let middle = Pos2::new(SCREEN.x / 2.0, SCREEN.y / 2.0);
         let (top, bottom) = (SCREEN.y / 4.0, SCREEN.y - 40.0);
         for _ in 0..50 {
             let rect = self.resting_rect(label);
+            // Over the widget, as near as the screen allows, so the scroll goes to the area it
+            // is in, such as a side panel or a list inside it, and not to whatever is in the
+            // middle of the window.
+            let middle = rect.map_or(Pos2::new(SCREEN.x / 2.0, SCREEN.y / 2.0), |r| {
+                Pos2::new(r.center().x, r.center().y.clamp(top, bottom - 60.0))
+            });
             let dy = if rect.is_none_or(|r| r.bottom() > bottom) {
                 -120.0
             } else if rect.is_some_and(|r| r.top() < top) {
@@ -1276,13 +1281,13 @@ fn turning_recovery_off_deletes_the_snapshot_at_once() {
     );
 }
 
-/// A configuration in `lang` with the fonts at Windows' default sizes, the largest any desktop
-/// gives by default (GNOME's 11 pt too): text 11 pt at 96 dpi, a little bigger than the size
+/// A configuration in `lang` with the fonts at the largest size any desktop gives by default,
+/// GNOME's 11 pt (Windows' is 10.5 pt): text 11 pt at 96 dpi, a little bigger than the size
 /// the type scale was made for, so the layouts that fit are checked at the size most people
 /// see, whatever desktop runs the tests.
-fn windows_sized_config(lang: &str) -> Config {
-    use crate::ui::system_fonts::{px_to_pt, WINDOWS_UI_PT};
-    let size = px_to_pt(WINDOWS_UI_PT * 96.0 / 72.0);
+fn largest_default_config(lang: &str) -> Config {
+    use crate::ui::system_fonts::px_to_pt;
+    let size = px_to_pt(11.0 * 96.0 / 72.0);
     let font = crate::config::FontChoice {
         family: String::new(),
         size,
@@ -1305,7 +1310,7 @@ fn dialog_buttons_fit_a_small_window_in_every_language() {
     let window = Rect::from_min_size(Pos2::ZERO, small);
     let snapshot = recovery::Snapshot::new(Vec::new(), 0, 0);
     for lang in i18n::languages().iter().map(|l| l.code.clone()) {
-        let cfg = windows_sized_config(&lang);
+        let cfg = largest_default_config(&lang);
         let mut gui = Gui::with_config("dialog_buttons_fit", cfg, None);
         gui.screen = small;
         let check = |gui: &Gui, what: &str, labels: &[&str]| {
@@ -1375,7 +1380,7 @@ fn menus_and_options_fit_a_small_window_in_every_language() {
     let window = Rect::from_min_size(Pos2::ZERO, small).expand(1.0);
     let mut found = Vec::new();
     for lang in i18n::languages().iter().map(|l| l.code.clone()) {
-        let cfg = windows_sized_config(&lang);
+        let cfg = largest_default_config(&lang);
         let mut gui = Gui::with_config(
             "menus_fit",
             cfg,
@@ -2224,7 +2229,7 @@ fn folders_are_synchronized_after_a_preview_and_a_confirmation() {
     gui.wait_until("the plan summary", |g| g.shows(&summary));
     assert!(gui.shows_text("extra.txt"), "the deletion is not listed");
     // A filter is named by its words and count alone; its color dot is only painted.
-    let copies = format!("{} 1", tr("folder_sync.action_copy"));
+    let copies = format!("{}  (1)", tr("folder_sync.action_copy"));
     assert!(gui.shows(&copies), "no filter named {copies:?}");
     assert_eq!(
         read(&roots[1].join("a.txt")),
@@ -7751,7 +7756,7 @@ fn arrow_down_from_a_row_that_is_not_listed_selects_the_next_listed_row() {
         Some(2),
         "starts on the changed record"
     );
-    gui.click("Added  2");
+    gui.click("Added  (2)");
     gui.key(Modifiers::NONE, Key::ArrowDown);
     gui.settle();
     assert_eq!(gui.text_view().selected_record(1), Some(4));
@@ -7797,7 +7802,7 @@ fn table_rows_matched_by_key_from_the_toolbar_copy_and_reopen_from_a_project() {
     gui.click("Position");
     gui.click("Key columns");
     assert!(gui.text_view().table_match.by_key());
-    assert!(gui.shows_text("Modified  1") && gui.shows_text("Reordered  2"));
+    assert!(gui.shows_text("Modified  (1)") && gui.shows_text("Reordered  (2)"));
     assert_eq!(gui.text_view().diff_position(), (None, 2));
     gui.click("Options");
     gui.click("Ignore row order");
@@ -8314,8 +8319,10 @@ fn start_page_baselines_open_frozen_binary_bytes_without_original_inputs() {
     wait_for(&mut gui, tr("baseline.captured"));
     let category = |key: &'static str, rest: &str| format!("{} {rest}", tr(key));
     let renamed = category("baseline.cat.renamed_modified", "new.cfg");
-    let priority = format!("{} 1", tr("baseline.high_priority"));
-    assert!(gui.shows(&category("baseline.cat.binary_changed", "1")));
+    // a filter chip is named by its label and count
+    let chip = |key: &'static str, n: &str| format!("{}  ({n})", tr(key));
+    let priority = chip("baseline.high_priority", "1");
+    assert!(gui.shows(&chip("baseline.cat.binary_changed", "1")));
     assert!(gui.shows(&priority));
     assert!(gui.shows(&renamed));
     assert!(gui.shows(&trf(
@@ -8327,7 +8334,7 @@ fn start_page_baselines_open_frozen_binary_bytes_without_original_inputs() {
         gui.scroll_to(label);
         gui.click(label);
     };
-    click(&mut gui, &category("baseline.cat.renamed_modified", "1"));
+    click(&mut gui, &chip("baseline.cat.renamed_modified", "1"));
     assert!(gui.shows(&renamed));
     assert!(!gui.shows(&category("baseline.cat.binary_changed", "a.bin")));
     click(&mut gui, tr("baseline.not_rename"));
@@ -8439,6 +8446,90 @@ fn exact_impact_findings_link_to_the_folder_review_workspace() {
     assert!(gui.errors().is_empty(), "{:?}", gui.errors());
 }
 
+/// A font's size is typed in points, or picked from the scale stops of the desktop's size;
+/// 1x follows the desktop again.
+#[test]
+fn a_font_size_is_typed_or_picked_from_the_scale_stops() {
+    use crate::config::FontChoice;
+    let mut gui = Gui::start("font_size_scale", None);
+    let system = crate::ui::system_fonts::code();
+    let range = FontChoice::SIZES;
+    let size_box = trf(
+        "opt.font_size_tip",
+        &[
+            ("min", points(f64::from(*range.start()))),
+            ("max", points(f64::from(*range.end()))),
+        ],
+    );
+    let slider = format!("{} \u{2013} {}", tr("opt.code_font"), tr("opt.font_scale"));
+    let open = |gui: &mut Gui| {
+        gui.app.open_options(OptTab::General);
+        gui.settle();
+    };
+
+    // Typed, and taken with Enter.
+    open(&mut gui);
+    gui.click(&size_box);
+    gui.key(CMD, Key::A);
+    gui.type_text("15,5");
+    gui.key(Modifiers::NONE, Key::Enter);
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.code_font.size, 15.5);
+
+    // The ends of the slider are its smallest and largest stops.
+    open(&mut gui);
+    let rect = gui.widget(&slider).rect;
+    gui.click_at(egui::pos2(rect.left() + 2.0, rect.center().y));
+    gui.click(tr("btn.ok"));
+    assert_eq!(
+        gui.app.cfg.code_font.size,
+        FontChoice::scale_size(system, 0, &range)
+    );
+    open(&mut gui);
+    let rect = gui.widget(&slider).rect;
+    gui.click_at(egui::pos2(rect.right() - 2.0, rect.center().y));
+    gui.click(tr("btn.ok"));
+    assert_eq!(
+        gui.app.cfg.code_font.size,
+        FontChoice::scale_size(system, 4, &range)
+    );
+
+    // From the keyboard: three stops down from 1.5x is 1x, which follows the desktop.
+    open(&mut gui);
+    let rect = gui.widget(&slider).rect;
+    gui.click_at(egui::pos2(rect.right() - 2.0, rect.center().y));
+    gui.key(Modifiers::NONE, Key::ArrowLeft);
+    gui.key(Modifiers::NONE, Key::ArrowLeft);
+    gui.key(Modifiers::NONE, Key::ArrowLeft);
+    gui.click(tr("btn.ok"));
+    assert_eq!(gui.app.cfg.code_font.size, 0.0);
+    assert_eq!(gui.app.cfg.code_font.scale_stop(system, &range), Some(1));
+}
+
+/// Scrolls the General page of Options until the layout setting is above the dialog's
+/// buttons: the fonts above it take most of a small window.
+fn show_layout_setting(gui: &mut Gui) {
+    let ok = gui.widget(tr("btn.ok")).rect;
+    let ok_top = ok.top();
+    // Over the page, above the buttons.
+    let pane = egui::pos2(ok.left() - 300.0, ok_top - 120.0);
+    for _ in 0..10 {
+        if gui.widget(tr("view.layout_aligned")).rect.bottom() < ok_top {
+            return;
+        }
+        gui.events.push(Event::PointerMoved(pane));
+        gui.events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        gui.frames(6);
+    }
+    panic!("the layout setting stays under the dialog's buttons");
+}
+
 #[test]
 fn text_layout_settings_apply_immediately_and_keep_merge_content_correct() {
     let dir = tempfile::tempdir().unwrap();
@@ -8454,10 +8545,12 @@ fn text_layout_settings_apply_immediately_and_keep_merge_content_correct() {
         compare(&[dir.path().join("a.txt"), dir.path().join("b.txt")]),
     );
     gui.click(tr("menu.options").trim_end_matches(['.', '…']));
+    show_layout_setting(&mut gui);
     gui.click(tr("view.layout_aligned"));
     gui.click(tr("btn.cancel"));
     assert_eq!(gui.app.cfg.text_layout, TextLayout::Compact);
     gui.click(tr("menu.options").trim_end_matches(['.', '…']));
+    show_layout_setting(&mut gui);
     gui.click(tr("view.layout_aligned"));
     gui.click(tr("btn.ok"));
     assert_eq!(gui.app.cfg.text_layout, TextLayout::Aligned);
@@ -8598,13 +8691,13 @@ fn folder_chips_count_each_kind_and_hide_it() {
     );
     let mut gui = Gui::start("folder_chips", compare(&[d.join("left"), d.join("right")]));
     gui.settle();
-    let identical = format!("{}  1", tr("view.identical"));
+    let identical = format!("{}  (1)", tr("view.identical"));
     let only_left = format!(
-        "{}  1",
+        "{}  (1)",
         trf("stats.only_in", &[("side", tr("side.left").into())])
     );
-    assert!(gui.shows(&format!("{}  3", tr("analysis.all"))));
-    assert!(gui.shows(&format!("{}  1", tr("view.different"))));
+    assert!(gui.shows(&format!("{}  (3)", tr("analysis.all"))));
+    assert!(gui.shows(&format!("{}  (1)", tr("view.different"))));
     assert!(gui.shows(&only_left));
     assert!(gui.shows("same.txt"));
 
@@ -8618,7 +8711,7 @@ fn folder_chips_count_each_kind_and_hide_it() {
     gui.frames(3);
     assert!(!gui.shows("gone.txt"));
 
-    gui.click(&format!("{}  3", tr("analysis.all")));
+    gui.click(&format!("{}  (3)", tr("analysis.all")));
     gui.frames(3);
     assert!(gui.shows("same.txt") && gui.shows("gone.txt"));
 }

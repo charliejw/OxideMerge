@@ -486,6 +486,7 @@ impl RemoteFolder {
                 ui.add_space(6.0);
                 let label = self.method.key();
                 egui::ComboBox::from_id_salt("remote_contents_method")
+                    .icon(widgets::combo_chevron)
                     .selected_text(tr(label))
                     .show_ui(ui, |ui| {
                         for method in [CompareMethod::FullContents, CompareMethod::BinaryContents] {

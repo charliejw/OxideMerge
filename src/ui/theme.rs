@@ -94,6 +94,13 @@ pub fn ui_scale() -> f32 {
     ui_px() / crate::ui::system_fonts::CLASSIC_PX
 }
 
+/// An icon drawn `classic` px wide at the size the type scale was made for, grown with the
+/// interface font so it keeps pace with the text beside it. Never shrunk below `classic`: the
+/// icons are drawn for that size and get muddy smaller.
+pub fn icon_px(classic: f32) -> f32 {
+    (classic * ui_scale().max(1.0)).round()
+}
+
 /// The smallest window at the size the type scale was made for.
 pub const MIN_WINDOW: egui::Vec2 = egui::vec2(640.0, 400.0);
 

@@ -670,12 +670,12 @@ fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
         ui.horizontal_wrapped(|ui| {
             // Room for the size and the reset beside the family, in narrow windows too; wide
             // enough otherwise for names such as "System (Microsoft JhengHei UI)" in full.
-            let size_width = font_size_width(ui, system);
+            let size_width = font_size_width(ui);
             let button = 30.0 + 2.0 * ui.spacing().button_padding.x.min(4.0) + 6.0;
             let width = (ui.available_width() - size_width - button - 16.0).clamp(90.0, 320.0);
             font_family_pick(ui, id, choice, system, mono, width);
             ui.horizontal(|ui| {
-                ui.scope(|ui| font_size_field(ui, id, choice, system, &range, size_width));
+                font_size_field(ui, id, choice, system, &range);
                 let reset = ui
                     .add_enabled_ui(*choice != crate::config::FontChoice::default(), |ui| {
                         widgets::ghost_icon_button(ui, Icon::Undo, "")
@@ -686,6 +686,29 @@ fn font_settings(ui: &mut egui::Ui, c: &mut Config) {
                     *choice = crate::config::FontChoice::default();
                 }
             });
+        });
+        // The same size as a scale of the desktop's, a stop at a time.
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(tr("opt.font_scale"))
+                    .size(theme::size::caption())
+                    .color(pal(ui).text_dim),
+            );
+            let labels: Vec<String> = FontChoice::scale_stops(system, &range)
+                .into_iter()
+                .map(|i| format!("{}\u{d7}", FontChoice::SCALES[i]))
+                .collect();
+            let width = ui.available_width().min(320.0);
+            if let Some(stop) = widgets::stop_slider(
+                ui,
+                &format!("{} \u{2013} {}", tr(key), tr("opt.font_scale")),
+                &labels,
+                choice.scale_at(system, &range),
+                choice.scale_stop(system, &range),
+                width,
+            ) {
+                choice.set_scale(system, stop, &range);
+            }
         });
         ui.add_space(theme::space::SM as f32);
     }
@@ -739,6 +762,7 @@ fn font_family_pick(
     let height = ui.spacing().interact_size.y;
     ui.allocate_ui(egui::vec2(width, height), |ui| {
         egui::ComboBox::from_id_salt(id)
+            .icon(widgets::combo_chevron)
             .selected_text(&selected)
             .width(width)
             .truncate()
@@ -808,77 +832,80 @@ fn points(n: f64) -> String {
     }
 }
 
-/// Width of the size picker of Options: room for what it shows when it follows the desktop,
-/// "13 pt · System", the longest of its values.
-fn font_size_width(ui: &egui::Ui, system: &crate::ui::system_fonts::SystemFont) -> f32 {
-    let text = format!(
-        "{} pt · {}",
-        points(f64::from(system.size)),
-        tr("opt.font_size_system")
-    );
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let text_width = ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x);
-    // The arrow and the padding of the box beside the text.
-    text_width + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x + 4.0
+/// Width of the size box of Options: room for "88.8" in the interface font, whatever its size.
+fn size_field_width(ui: &egui::Ui) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let digits = ui.fonts_mut(|f| {
+        f.layout_no_wrap("88.8".into(), font, egui::Color32::WHITE)
+            .size()
+            .x
+    });
+    digits + 2.0 * ui.spacing().button_padding.x + 8.0
 }
 
-/// The size of a font in Options: a list of common sizes in points, headed by the desktop's
-/// ("13 pt · System", shown until a size is chosen).
+/// Width of the size of a font in Options: its box, and "pt · System" beside it, the longest
+/// it says.
+fn font_size_width(ui: &egui::Ui) -> f32 {
+    let text = format!("pt · {}", tr("opt.font_size_system"));
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text_width = ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x);
+    size_field_width(ui) + 2.0 * ui.spacing().item_spacing.x + text_width
+}
+
+/// The size of a font in Options: typed in points, and taken when the box is left or Enter
+/// is pressed (Escape keeps the size it had). While the font follows the desktop's size, the
+/// word saying so is shown after it, dimmed.
 fn font_size_field(
     ui: &mut egui::Ui,
     id: &str,
     choice: &mut crate::config::FontChoice,
     system: &crate::ui::system_fonts::SystemFont,
     range: &std::ops::RangeInclusive<f32>,
-    width: f32,
 ) {
     use crate::config::FontChoice;
-    let system_name = format!(
-        "{} pt · {}",
-        points(f64::from(system.size)),
-        tr("opt.font_size_system")
-    );
-    let size_name = |size: f32| format!("{} pt", points(f64::from(size)));
-    // The size first, the word saying it follows the desktop after it, dimmed.
-    let selected = {
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let mut job = egui::text::LayoutJob::default();
-        job.append(
-            &size_name(choice.size_in(system, range)),
-            0.0,
-            // Drawn in the combo box's own color, which follows the pointer.
-            egui::TextFormat::simple(font.clone(), egui::Color32::PLACEHOLDER),
-        );
-        if choice.size <= 0.0 {
-            job.append(
-                &format!("· {}", tr("opt.font_size_system")),
-                4.0,
-                egui::TextFormat::simple(font, pal(ui).text_dim),
-            );
-        }
-        job
+    let edit_id = egui::Id::unique((id, "size"));
+    let text_id = edit_id.with("text");
+    let size = choice.size_in(system, range);
+    let shown = points(f64::from(size));
+    // What is being typed lasts while the box has focus; otherwise it shows the size used.
+    let mut text = if ui.memory(|m| m.has_focus(edit_id)) {
+        ui.data(|d| d.get_temp::<String>(text_id))
+            .unwrap_or_else(|| shown.clone())
+    } else {
+        shown
     };
-    egui::ComboBox::from_id_salt((id, "size"))
-        .selected_text(selected)
-        .width(width)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut choice.size, 0.0, &system_name);
-            ui.separator();
-            // A size kept from a platform that allows larger ones shows as the size used.
-            let current = if choice.size > 0.0 {
-                choice.size_in(system, range)
-            } else {
-                0.0
-            };
-            for size in FontChoice::size_choices(current, range) {
-                let on = (current - size).abs() < 0.05;
-                if ui.selectable_label(on, size_name(size)).clicked() {
-                    choice.size = size;
-                }
-            }
-        })
-        .response
-        .on_hover_text(tr("opt.font_size_tip"));
+    let resp = ui
+        .add(
+            egui::TextEdit::singleline(&mut text)
+                .id(edit_id)
+                .desired_width(size_field_width(ui))
+                .align(egui::Align2::CENTER_CENTER),
+        )
+        .on_hover_text(trf(
+            "opt.font_size_tip",
+            &[
+                ("min", points(f64::from(*range.start()))),
+                ("max", points(f64::from(*range.end()))),
+            ],
+        ));
+    if resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(text_id, text.clone()));
+    }
+    if resp.lost_focus() {
+        let kept = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        match FontChoice::typed_size(&text, range) {
+            Some(typed) if !kept && (typed - size).abs() >= 0.05 => choice.size = typed,
+            _ => {}
+        }
+        ui.data_mut(|d| d.remove::<String>(text_id));
+    }
+    ui.label("pt");
+    if choice.size <= 0.0 {
+        ui.label(
+            egui::RichText::new(format!("· {}", tr("opt.font_size_system")))
+                .color(pal(ui).text_dim),
+        );
+    }
 }
 
 /// Every setting shown in the Options dialog, by the tab that holds it, for search.
@@ -2036,12 +2063,13 @@ impl Drop for RemoteDialog {
 fn remote_advanced(ui: &mut egui::Ui, d: &mut RemoteDialog) {
     let set = !d.proxy.trim().is_empty() || d.active || !d.client_cert.trim().is_empty();
     egui::CollapsingHeader::new(tr("label.remote_advanced"))
+        .icon(widgets::collapse_chevron)
         .id_salt("remote_advanced")
         .default_open(set)
         .show(ui, |ui| {
             egui::Grid::new("remote_advanced_grid")
                 .num_columns(2)
-                .spacing([12.0, 8.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     ui.label(tr("label.remote_proxy"));
                     let field = ui.add(
@@ -2723,8 +2751,11 @@ fn remote_row(
             remote::EntryKind::Link => (Icon::ChevronRight, p.text_dim),
         };
         let icon_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + indent + REMOTE_TICK + 30.0, rect.center().y),
-            egui::Vec2::splat(16.0),
+            egui::pos2(
+                rect.left() + indent + REMOTE_TICK + 22.0 + theme::icon_px(16.0) / 2.0,
+                rect.center().y,
+            ),
+            egui::Vec2::splat(theme::icon_px(16.0)),
         );
         crate::ui::icons::paint(ui.painter(), icon_rect, icon, tint);
         let mut right = rect.right() - 10.0;
@@ -2742,7 +2773,7 @@ fn remote_row(
             );
             right -= 12.0;
         }
-        let left = rect.left() + indent + REMOTE_TICK + 46.0;
+        let left = rect.left() + indent + REMOTE_TICK + 30.0 + theme::icon_px(16.0);
         let name = egui::WidgetText::from(entry.name.as_str()).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
@@ -4501,8 +4532,11 @@ fn recent_card(ui: &mut egui::Ui, w: f32, paths: &[String]) -> egui::Response {
     crate::ui::icons::paint(
         ui.painter(),
         egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 18.0, rect.center().y),
-            vec2(16.0, 16.0),
+            egui::pos2(
+                rect.left() + 10.0 + theme::icon_px(16.0) / 2.0,
+                rect.center().y,
+            ),
+            egui::Vec2::splat(theme::icon_px(16.0)),
         ),
         icon,
         p.text_dim,
@@ -4520,10 +4554,10 @@ fn recent_card(ui: &mut egui::Ui, w: f32, paths: &[String]) -> egui::Response {
     let mut dirs: Vec<String> = paths.iter().map(dir).collect();
     dirs.dedup();
     let clip = ui.painter().with_clip_rect(egui::Rect::from_min_max(
-        egui::pos2(rect.left() + 30.0, rect.top()),
+        egui::pos2(rect.left() + 14.0 + theme::icon_px(16.0), rect.top()),
         egui::pos2(rect.right() - 10.0, rect.bottom()),
     ));
-    let x = rect.left() + 36.0;
+    let x = rect.left() + 20.0 + theme::icon_px(16.0);
     let has_dirs = dirs.iter().any(|d| !d.is_empty());
     clip.text(
         egui::pos2(x, rect.center().y - if has_dirs { 8.0 } else { 0.0 }),
@@ -4693,14 +4727,17 @@ fn option_result_row(ui: &mut egui::Ui, icon: Icon, label: &str, tab: &str) -> e
     crate::ui::icons::paint(
         ui.painter(),
         egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 18.0, rect.center().y),
-            vec2(16.0, 16.0),
+            egui::pos2(
+                rect.left() + 10.0 + theme::icon_px(16.0) / 2.0,
+                rect.center().y,
+            ),
+            egui::Vec2::splat(theme::icon_px(16.0)),
         ),
         icon,
         p.text_dim,
     );
     let clip = ui.painter().with_clip_rect(rect.shrink2(vec2(10.0, 0.0)));
-    let x = rect.left() + 36.0;
+    let x = rect.left() + 20.0 + theme::icon_px(16.0);
     clip.text(
         egui::pos2(x, rect.center().y - 8.0),
         Align2::LEFT_CENTER,
@@ -6308,11 +6345,11 @@ impl OxideMergeApp {
                             widgets::inline_icon(ui, Icon::Help, pal(ui).text_dim);
                             ui.add(egui::Label::new(tr(note)).wrap());
                         });
-                        ui.add_space(6.0);
+                        ui.add_space(8.0);
                     }
                     egui::Grid::new("remote_grid")
                         .num_columns(2)
-                        .spacing([12.0, 10.0])
+                        .spacing(widgets::FORM_SPACING)
                         .show(ui, |ui| {
                             // The servers connected to before: picking one fills in everything but
                             // its password or passphrase.
@@ -6325,6 +6362,7 @@ impl OxideMergeApp {
                                     });
                                     let mut picked = None;
                                     egui::ComboBox::from_id_salt("remote_recent")
+                                        .icon(widgets::combo_chevron)
                                         .selected_text(shown)
                                         .width(300.0)
                                         .truncate()
@@ -6360,6 +6398,7 @@ impl OxideMergeApp {
                             ui.label(tr("label.remote_protocol"));
                             let mut protocol = d.protocol;
                             egui::ComboBox::from_id_salt("remote_protocol")
+                                .icon(widgets::combo_chevron)
                                 .selected_text(protocol_name(protocol))
                                 .width(220.0)
                                 .show_ui(ui, |ui| {
@@ -6653,7 +6692,7 @@ impl OxideMergeApp {
             ui.add_space(4.0);
             egui::Grid::new("remote_ask_grid")
                 .num_columns(2)
-                .spacing([12.0, 8.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     let focus = std::mem::take(&mut a.focus);
                     for (i, (p, answer)) in
@@ -7482,7 +7521,7 @@ impl OxideMergeApp {
                                 ("secs", o.started.elapsed().as_secs().to_string()),
                             ],
                         ));
-                        if widgets::secondary_button(ui, tr("btn.cancel")).clicked() {
+                        if widgets::bar_secondary_button(ui, tr("btn.cancel")).clicked() {
                             stop = Some(o.id);
                         }
                     });
@@ -7638,11 +7677,14 @@ impl OxideMergeApp {
                     for (i, w) in self.cfg.workspaces.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(&w.name);
-                            if widgets::secondary_button(ui, tr("job.open_output")).clicked() {
+                            if widgets::bar_secondary_button(ui, tr("job.open_output")).clicked() {
                                 open = Some(i);
                             }
-                            if widgets::secondary_button(ui, tr(Cmd::DeleteWorkspace(i).label()))
-                                .clicked()
+                            if widgets::bar_secondary_button(
+                                ui,
+                                tr(Cmd::DeleteWorkspace(i).label()),
+                            )
+                            .clicked()
                             {
                                 delete = Some(i);
                             }
@@ -8570,7 +8612,7 @@ impl OxideMergeApp {
             };
             egui::Grid::new("rule_grid")
                 .num_columns(2)
-                .spacing([12.0, 10.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     let field = |ui: &mut egui::Ui, text: &mut String| {
                         ui.add(
@@ -8591,6 +8633,7 @@ impl OxideMergeApp {
                     ui.label(tr("rules.file"));
                     let shown = rules::display_name(&d.target).to_string();
                     egui::ComboBox::from_id_salt("rule_target")
+                        .icon(widgets::combo_chevron)
                         .selected_text(&shown)
                         .width(440.0)
                         .show_ui(ui, |ui| {
@@ -10970,10 +11013,10 @@ impl OxideMergeApp {
                 keep = false;
             }
             ui.label(egui::RichText::new(tr("hint.git_compare")).color(pal(ui).text_dim));
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             egui::Grid::new("git_grid")
                 .num_columns(2)
-                .spacing([12.0, 10.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     ui.label(tr("label.path"));
                     ui.horizontal(|ui| {
@@ -12032,12 +12075,15 @@ impl OxideMergeApp {
                                 truncated(f, FontId::proportional(theme::size::caption()), 100.0)
                             });
                             let sub_w = sub.as_ref().map_or(0.0, |g| g.size().x + 6.0);
-                            let w = (66.0 + galley.size().x + sub_w).max(92.0);
+                            let icon_w = theme::icon_px(14.0);
+                            let close_w = theme::icon_px(20.0);
+                            let grown = icon_w - 14.0 + close_w - 20.0;
+                            let w = (66.0 + grown + galley.size().x + sub_w).max(92.0);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(w, tab_height), Sense::hover());
                             let close_rect = egui::Rect::from_center_size(
-                                egui::pos2(rect.right() - 15.0, rect.center().y),
-                                vec2(20.0, 20.0),
+                                egui::pos2(rect.right() - 5.0 - close_w / 2.0, rect.center().y),
+                                egui::Vec2::splat(close_w),
                             );
                             let tab_target = egui::Rect::from_min_max(
                                 rect.min,
@@ -12089,8 +12135,8 @@ impl OxideMergeApp {
                             crate::ui::icons::paint(
                                 painter,
                                 egui::Rect::from_center_size(
-                                    egui::pos2(rect.left() + 13.0, rect.center().y),
-                                    vec2(14.0, 14.0),
+                                    egui::pos2(rect.left() + 6.0 + icon_w / 2.0, rect.center().y),
+                                    egui::Vec2::splat(icon_w),
                                 ),
                                 t.icon(),
                                 if active { p.accent } else { p.text_dim },
@@ -12098,7 +12144,7 @@ impl OxideMergeApp {
                             let title_w = galley.size().x;
                             painter.galley(
                                 egui::pos2(
-                                    rect.left() + 26.0,
+                                    rect.left() + 12.0 + icon_w,
                                     rect.center().y - galley.size().y / 2.0,
                                 ),
                                 galley,
@@ -12107,7 +12153,7 @@ impl OxideMergeApp {
                             if let Some(sub) = sub {
                                 painter.galley(
                                     egui::pos2(
-                                        rect.left() + 26.0 + title_w + 6.0,
+                                        rect.left() + 12.0 + icon_w + title_w + 6.0,
                                         rect.center().y - sub.size().y / 2.0,
                                     ),
                                     sub,
@@ -12137,7 +12183,7 @@ impl OxideMergeApp {
                                     painter,
                                     egui::Rect::from_center_size(
                                         close_rect.center(),
-                                        vec2(11.0, 11.0),
+                                        egui::Vec2::splat(theme::icon_px(11.0)),
                                     ),
                                     Icon::Close,
                                     p.text_dim,
@@ -12795,7 +12841,7 @@ impl OxideMergeApp {
             let sides = if d.three_way { 3 } else { 2 };
             egui::Grid::new("open_grid")
                 .num_columns(2)
-                .spacing([10.0, 8.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     // Overflowing rows widen the grid for later rows, so every row shares the first row's width.
                     let mut field_w: Option<f32> = None;
@@ -12899,7 +12945,7 @@ impl OxideMergeApp {
                     ui.set_width(ui.available_width());
                     egui::Grid::new("open_opts")
                         .num_columns(2)
-                        .spacing([12.0, 8.0])
+                        .spacing(widgets::FORM_SPACING)
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(tr("label.filter")).color(p.text_dim));
                             // The filter's field and list button set the width of the lists
@@ -12912,6 +12958,7 @@ impl OxideMergeApp {
                                             .desired_width(300.0),
                                     );
                                     egui::ComboBox::from_id_salt("open_filters")
+                                        .icon(widgets::combo_chevron)
                                         .selected_text("")
                                         .width(28.0)
                                         .show_ui(ui, |ui| {
@@ -12929,6 +12976,7 @@ impl OxideMergeApp {
                             ui.end_row();
                             ui.label(egui::RichText::new(tr("label.method")).color(p.text_dim));
                             egui::ComboBox::from_id_salt("open_method")
+                                .icon(widgets::combo_chevron)
                                 .width(row_width)
                                 .selected_text(tr(d.method.key()))
                                 .show_ui(ui, |ui| {
@@ -12947,6 +12995,7 @@ impl OxideMergeApp {
                                 None => rules::display_name(&d.rules),
                             };
                             egui::ComboBox::from_id_salt("open_rules")
+                                .icon(widgets::combo_chevron)
                                 .width(row_width)
                                 .selected_text(shown)
                                 .show_ui(ui, |ui| {
@@ -13295,6 +13344,7 @@ impl OxideMergeApp {
                                 OptTab::General => {
                                     let c = &mut d.cfg;
                                     egui::ComboBox::from_label(tr("menu.language"))
+                                        .icon(widgets::combo_chevron)
                                         .selected_text(
                                             i18n::languages()
                                                 .iter()
@@ -13318,6 +13368,7 @@ impl OxideMergeApp {
                                         });
                                     ui.horizontal(|ui| {
                                         egui::ComboBox::from_label(tr("view.theme"))
+                                            .icon(widgets::combo_chevron)
                                             .selected_text(tr(c.theme.key()))
                                             .show_ui(ui, |ui| {
                                                 for m in ThemeMode::ALL {
@@ -13497,6 +13548,7 @@ impl OxideMergeApp {
                                         DiffAlgorithm::Lcs => "LCS",
                                     };
                                     egui::ComboBox::from_label(tr("opt.algorithm"))
+                                        .icon(widgets::combo_chevron)
                                         .selected_text(algorithm_name(o.algorithm))
                                         .show_ui(ui, |ui| {
                                             for a in [
@@ -13512,6 +13564,7 @@ impl OxideMergeApp {
                                             }
                                         });
                                     egui::ComboBox::from_label(tr("opt.inline"))
+                                        .icon(widgets::combo_chevron)
                                         .selected_text(match o.inline {
                                             InlineMode::Off => tr("opt.inline_off"),
                                             InlineMode::Word => tr("opt.inline_word"),
@@ -13555,6 +13608,7 @@ impl OxideMergeApp {
                                 OptTab::Folder => {
                                     let f = &mut d.cfg.folder;
                                     egui::ComboBox::from_label(tr("label.method"))
+                                        .icon(widgets::combo_chevron)
                                         .selected_text(tr(f.method.key()))
                                         .show_ui(ui, |ui| {
                                             for m in CompareMethod::ALL {
@@ -13922,7 +13976,7 @@ impl OxideMergeApp {
             }
             egui::Grid::new("patch_grid")
                 .num_columns(2)
-                .spacing([12.0, 10.0])
+                .spacing(widgets::FORM_SPACING)
                 .show(ui, |ui| {
                     ui.label(tr("patch.output"));
                     ui.horizontal(|ui| {
