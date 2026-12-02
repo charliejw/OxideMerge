@@ -22,16 +22,19 @@ release on GitHub uses its section of this file as the release notes.
   [issue #1](https://github.com/kuopinghsu/OxideMerge/issues/1).
 - *Options → General* sets an *Interface font* for menus, dialogs, lists and toolbars and a *Code
   font* for the text, diff and binary views, each a family and a size in points. By default both
-  follow the desktop's fonts (KDE Plasma, GNOME, fontconfig, the Windows message font, San
-  Francisco on macOS), found in the system and user font folders, so the application no longer
-  falls back to its built-in fonts where the fonts sit at other paths, as on openSUSE. The family
-  lists every installed font, fixed-width ones first for code. The size is picked from common sizes
-  or stepped a point at a time with − and +: 6 pt to 24 pt on macOS and 18 pt elsewhere for the
-  interface, 6 to 40 pt for code. A reset button goes back to the desktop's font, and a sample line
-  shows the code font. Controls grow with a bigger interface font so its text isn't cut off, and so
-  does the smallest window, up to what the screen holds, while icons keep their size. Fonts that
-  follow the desktop follow its changes within a few seconds, and fonts installed while the app
-  runs can be picked without a restart. PDF reports embed the same fonts where their licences allow.
+  follow the desktop's fonts (KDE Plasma, GNOME, fontconfig, San Francisco on macOS, and on Windows
+  10.5 pt Segoe UI for the interface, Fluent's 14 px body text, and 11 pt for code, larger or
+  smaller in proportion to a changed message font), found in the system and user font folders, so
+  the application no longer falls back to its built-in fonts where the fonts sit at other paths, as
+  on openSUSE. The family lists every installed font, fixed-width ones first for code. The size is
+  typed in points, to a tenth of a point: 6 pt to 24 pt on macOS and 18 pt elsewhere for the
+  interface, 6 to 40 pt for code. A *Scale* slider beside it sets the same size as 0.8×, 1×, 1.1×,
+  1.3× or 1.5× the desktop's, leaving out stops that the range makes the same size. A reset button
+  goes back to the desktop's font, and a sample line shows the code font. Controls, icons and the
+  folder list's columns grow with a bigger interface font so its text isn't cut off, and so does
+  the smallest window, up to what the screen holds. Fonts that follow the desktop follow its
+  changes within a few seconds, and fonts installed while the app runs can be picked without a
+  restart. PDF reports embed the same fonts where their licences allow.
 - Thanks to [midvok](https://github.com/midvok) for recommending the system and custom fonts in
   [issue #2](https://github.com/kuopinghsu/OxideMerge/issues/2).
 - *Themes* in the theme editor loads one of eight popular themes built into OxideMerge,
@@ -83,6 +86,14 @@ release on GitHub uses its section of this file as the release notes.
   and which AppImage's excludelist says not to bundle. When a system lacks them and the window
   cannot open, the AppImage names the packages to install. Its desktop entry is listed under
   Development and Revision Control only, so it no longer appears twice in some menus.
+- The view switch (Text, Table, Formatted, Semantic, Tree) and its tips, the *All* chip of the
+  folder filters and the *Release summary / Compare baselines* card on the start page are
+  translated, as is the aligned tree's name for screen readers. Merge verification findings show in
+  the interface language, while saved reports and JSON keep them in English.
+- Folder lists, the remote compare list and folder reports name size and date columns as each
+  language does, such as *Tamanho (Esquerda)* rather than *Esquerda Tamanho*. Folder summaries say
+  "1 different" in the singular where the language has one (*1 diferente*, *1 différent*), and
+  Portuguese says *Somente em: Esquerda* for files on one side only.
 
 ### Fixed
 
@@ -92,6 +103,11 @@ release on GitHub uses its section of this file as the release notes.
 - Search fields (Options, the command palette, folder and all-differences filters) draw their
   magnifier icon and clear button inside the field again, instead of outside its left and right
   edges, where the icon could overlap the control beside it.
+- At larger interface fonts the CSV table's column headings no longer spill out of their cells, and
+  the Modified column of the folder list keeps the whole time and its *newer* badge.
+- Column headings that are longer in other languages are no longer cut off: the record column of
+  the CSV table (*Enregistrement*, *Datensatz*), the folder list's size columns and those of the
+  remote compare list start wide enough for them.
 
 ## [0.9.10] - 2026-11-27
 

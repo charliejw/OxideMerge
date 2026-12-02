@@ -161,10 +161,12 @@ impl Tally {
     fn summary(&self, n: usize) -> Option<String> {
         let mut parts = Vec::new();
         if self.different > 0 {
-            parts.push(trf(
-                "folder.n_different",
-                &[("n", self.different.to_string())],
-            ));
+            let key = if self.different == 1 {
+                "folder.n_different_one"
+            } else {
+                "folder.n_different"
+            };
+            parts.push(trf(key, &[("n", self.different.to_string())]));
         }
         for (s, &only) in self.only.iter().enumerate().take(n) {
             if only > 0 {
@@ -4004,7 +4006,7 @@ impl FolderView {
                         }
                         r
                     };
-                    chip(ui, &mut all, count(tr("analysis.all"), files));
+                    chip(ui, &mut all, count(tr("view.all"), files));
                     widgets::toolbar_sep(ui);
                     chip(
                         ui,
@@ -4659,6 +4661,22 @@ impl FolderView {
             )
         };
         widths[modified].0 = widths[modified].0.max(date_w);
+        // A size column starts wide enough for its heading, which names the side and is longer
+        // in some languages, with room for the sort mark.
+        for s in 0..n {
+            let heading = ui
+                .painter()
+                .layout_no_wrap(
+                    trf("col.side_size", &[("side", side_name(s, n).to_string())]),
+                    theme::semibold(theme::size::small()),
+                    Color32::PLACEHOLDER,
+                )
+                .size()
+                .x;
+            let pad = 2.0 * ui.spacing().button_padding.x + theme::icon_px(14.0) + 12.0;
+            let w = &mut widths[modified + 1 + s].0;
+            *w = w.max((heading + pad).ceil());
+        }
         // A list too narrow for them starts them narrower, in steps of an eighth, each step
         // keeping its own column state, so every column stays in view.
         let need = widths.iter().map(|w| w.0).sum::<f32>();
@@ -4701,7 +4719,7 @@ impl FolderView {
         for s in 0..n {
             cols.push((
                 Col::Size(s),
-                format!("{} {}", side_name(s, n), tr("col.size")),
+                trf("col.side_size", &[("side", side_name(s, n).to_string())]),
             ));
         }
         cols.push((Col::Ext, tr("col.ext").into()));

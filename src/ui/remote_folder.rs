@@ -627,7 +627,8 @@ impl RemoteFolder {
         // The list: a name, a state and each side's size, each in a column of its own.
         let (header, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), header_height()), Sense::hover());
-        let cols = Columns::of(header, sides);
+        let widths = Columns::widths(ui, sides);
+        let cols = Columns::of(header, sides, widths);
         ui.painter().rect_filled(header, 0.0, p.surface_alt);
         ui.painter().hline(
             header.x_range(),
@@ -658,7 +659,7 @@ impl RemoteFolder {
             caption(
                 col.max,
                 Align2::RIGHT_CENTER,
-                format!("{side} {}", tr("col.size")),
+                trf("col.side_size", &[("side", side.to_string())]),
             );
         }
         let mut list = egui::ScrollArea::vertical().auto_shrink([false, false]);
@@ -681,6 +682,7 @@ impl RemoteFolder {
                     waiting,
                     self.selected == Some(index),
                     index % 2 == 1,
+                    widths,
                 );
                 if response.clicked() {
                     self.selected = Some(index);
@@ -791,18 +793,46 @@ struct Columns {
 }
 
 impl Columns {
-    fn of(rect: Rect, sides: usize) -> Self {
-        const STATUS: f32 = 190.0;
-        const SIZE: f32 = 96.0;
+    /// The widths of the state and size columns for a list drawn by `ui`: they grow with the
+    /// interface font, and a size column is at least as wide as its heading, which names the
+    /// side and is longer in some languages. Worked out once a frame, for the header.
+    fn widths(ui: &egui::Ui, sides: usize) -> (f32, f32) {
+        let grow = theme::ui_scale().max(1.0);
+        let heading = (0..sides)
+            .map(|side| {
+                let text = trf(
+                    "col.side_size",
+                    &[(
+                        "side",
+                        crate::core::report::side_name(side, sides).to_string(),
+                    )],
+                );
+                ui.painter()
+                    .layout_no_wrap(
+                        text,
+                        theme::semibold(theme::size::small()),
+                        Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max);
+        let status_w = (190.0 * grow).round();
+        let size_w = (96.0 * grow).round().max((heading + 16.0).ceil());
+        (status_w, size_w)
+    }
+
+    /// Where the columns are across `rect`, with the `widths` from [`Columns::widths`].
+    fn of(rect: Rect, sides: usize, (status_w, size_w): (f32, f32)) -> Self {
         let end = rect.right() - 12.0;
-        let first = end - SIZE * sides as f32;
+        let first = end - size_w * sides as f32;
         let sizes = (0..sides)
             .map(|side| {
-                let left = first + SIZE * side as f32;
-                egui::Rangef::new(left, left + SIZE)
+                let left = first + size_w * side as f32;
+                egui::Rangef::new(left, left + size_w)
             })
             .collect();
-        let status = egui::Rangef::new(first - STATUS, first);
+        let status = egui::Rangef::new(first - status_w, first);
         let start = rect.left() + 12.0;
         let name = egui::Rangef::new(start, (status.min - 12.0).max(start + 60.0));
         Self {
@@ -908,13 +938,14 @@ fn remote_compare_row(
     waiting: bool,
     selected: bool,
     striped: bool,
+    widths: (f32, f32),
 ) -> egui::Response {
     let p = pal(ui);
     let (rect, resp) =
         ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.path));
     let sides = row.present.len();
-    let cols = Columns::of(rect, sides);
+    let cols = Columns::of(rect, sides, widths);
     let status_text = shown.text(sides);
     // The state is read out, and found by its words, as a label of its own.
     let status_rect = Rect::from_x_y_ranges(cols.status, rect.y_range());

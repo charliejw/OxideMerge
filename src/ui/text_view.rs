@@ -6659,11 +6659,11 @@ impl TextView {
         if self.modes_elsewhere {
             return Vec::new();
         }
-        let text = (ViewMode::Text, tr("analysis.text"), None);
+        let text = (ViewMode::Text, tr("view.mode_text"), None);
         let formatted = (
             ViewMode::Formatted,
-            tr("analysis.formatted"),
-            Some(tr("analysis.formatted_tip")),
+            tr("view.mode_formatted"),
+            Some(tr("view.mode_formatted_tip")),
         );
         let documents = kinds.documents.is_some();
         if self.table_delim.is_some() {
@@ -6671,8 +6671,8 @@ impl TextView {
                 text,
                 (
                     ViewMode::Table,
-                    tr("analysis.table"),
-                    Some(tr("analysis.table_tip")),
+                    tr("view.mode_table"),
+                    Some(tr("view.mode_table_tip")),
                 ),
             ];
             if documents {
@@ -6686,14 +6686,14 @@ impl TextView {
         let Some(format) = kinds.format else {
             return Vec::new();
         };
-        let mut modes = vec![text, (ViewMode::Semantic, tr("analysis.semantic"), None)];
+        let mut modes = vec![text, (ViewMode::Semantic, tr("view.mode_semantic"), None)];
         if self.n() == 2 {
             let tip = if format == crate::core::semantic::Format::Xml {
-                "analysis.tree_tip"
+                "view.mode_tree_tip"
             } else {
-                "analysis.tree_tip_values"
+                "view.mode_tree_tip_values"
             };
-            modes.push((ViewMode::Tree, tr("analysis.tree"), Some(tr(tip))));
+            modes.push((ViewMode::Tree, tr("view.mode_tree"), Some(tr(tip))));
         }
         modes
     }
@@ -6742,7 +6742,7 @@ impl TextView {
                 }
                 match self.formatted_failure() {
                     Some((note, true)) => {
-                        widgets::chip(ui, tr("analysis.formatted"), pal.text_dim, pal.control)
+                        widgets::chip(ui, tr("view.mode_formatted"), pal.text_dim, pal.control)
                             .on_hover_text(note);
                         return;
                     }
@@ -10219,7 +10219,17 @@ impl TextView {
         egui::ScrollArea::horizontal()
             .id_salt(self.id.with("table_horizontal"))
             .show(ui, |ui| {
-                ui.set_min_width(shown.len() as f32 * 140.0 + 60.0);
+                // The record column fits its heading, which is longer in some languages.
+                let record_w = {
+                    let font = egui::TextStyle::Small.resolve(ui.style());
+                    let label = ui.painter().layout_no_wrap(
+                        tr("table.record").to_owned(),
+                        font,
+                        Color32::PLACEHOLDER,
+                    );
+                    (8.0 + label.size().x + 8.0).max(55.0).ceil()
+                };
+                ui.set_min_width(shown.len() as f32 * 140.0 + record_w + 5.0);
                 // Cells touch, with grid lines between them, as in a spreadsheet.
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let view = ui.clip_rect();
@@ -10240,12 +10250,17 @@ impl TextView {
                     .ceil();
                 let mut builder = egui_extras::TableBuilder::new(ui)
                     // Fitted widths are kept apart from those set by hand, which come back.
-                    .id_salt(self.id.with(("records", self.table.sheet, fit)))
+                    .id_salt(self.id.with((
+                        "records",
+                        self.table.sheet,
+                        fit,
+                        crate::i18n::current_language(),
+                    )))
                     .resizable(true)
                     .striped(false)
                     .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                     .sense(Sense::click())
-                    .column(egui_extras::Column::initial(55.0).at_least(40.0))
+                    .column(egui_extras::Column::initial(record_w).at_least(40.0))
                     .columns(
                         egui_extras::Column::initial(140.0)
                             .at_least(40.0)
@@ -10536,7 +10551,7 @@ impl TextView {
                 let Some(header_band) = header_band.filter(|_| scrolled) else {
                     return;
                 };
-                let record_width = ui.data(|d| d.get_temp(width_id)).unwrap_or(55.0);
+                let record_width = ui.data(|d| d.get_temp(width_id)).unwrap_or(record_w);
                 let key_width = if key_columns.iter().all(Vec::is_empty) {
                     0.0
                 } else {

@@ -12511,8 +12511,12 @@ impl OxideMergeApp {
                             ui.set_width(w - 22.0);
                             let open = self.baseline_start.open;
                             ui.horizontal(|ui| {
-                                if widgets::ghost_icon_button(ui, Icon::Clock, tr("baseline.title"))
-                                    .clicked()
+                                if widgets::ghost_icon_button(
+                                    ui,
+                                    Icon::Clock,
+                                    tr("start.baselines"),
+                                )
+                                .clicked()
                                 {
                                     self.baseline_start.open = !open;
                                 }

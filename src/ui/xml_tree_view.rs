@@ -740,7 +740,7 @@ impl XmlTreeView {
         let response = ui.interact(rect, id, Sense::focusable_noninteractive());
         let label = match self.selected {
             Some(r) => self.row_text(diff, r),
-            None => tr("analysis.tree").to_owned(),
+            None => tr("view.mode_tree").to_owned(),
         };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Tree, true, &label));
         if pressed {

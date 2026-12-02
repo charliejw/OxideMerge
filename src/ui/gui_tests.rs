@@ -2647,11 +2647,11 @@ fn html_source_does_not_offer_the_semantic_and_tree_views() {
                      Content::Web(w) if matches!(w.inner.as_deref(), Some(Content::Text(_))))
         });
         assert!(
-            !gui.shows(tr("analysis.semantic")),
+            !gui.shows(tr("view.mode_semantic")),
             "{name}.html source offers the Semantic view"
         );
         assert!(
-            !gui.shows(tr("analysis.tree")),
+            !gui.shows(tr("view.mode_tree")),
             "{name}.html source offers the Tree view"
         );
         // The source itself is still there to compare as text.
@@ -7943,7 +7943,7 @@ fn semantic_values_copy_between_sides_and_undo() {
         "semantic_copy",
         compare(&[dir.path().join("a.json"), dir.path().join("b.json")]),
     );
-    gui.click(tr("analysis.semantic"));
+    gui.click(tr("view.mode_semantic"));
     gui.wait_until("semantic report", |gui| gui.shows_text("30 → 60"));
     // the last button belongs to the last change, the timeout
     gui.click(tr("analysis.copy_to_left"));
@@ -7990,7 +7990,7 @@ fn semantic_three_way_shows_conflicts_and_takes_a_side_into_the_middle() {
             dir.path().join("right.yaml"),
         ]),
     );
-    gui.click(tr("analysis.semantic"));
+    gui.click(tr("view.mode_semantic"));
     let conflict = format!("{} · $[\"mode\"]", tr("analysis.state_conflict"));
     gui.wait_until("three-way report", |gui| gui.shows(&conflict));
     assert!(gui.shows(&format!("{} · $[\"port\"]", tr("analysis.state_left"))));
@@ -8022,7 +8022,7 @@ fn semantic_view_jumps_back_to_source_without_writing() {
         "semantic_view",
         compare(&[dir.path().join("a.json"), dir.path().join("b.json")]),
     );
-    gui.click(tr("analysis.semantic"));
+    gui.click(tr("view.mode_semantic"));
     gui.wait_until("semantic report", |gui| {
         gui.shows_text("timeout") && gui.shows_text("30 → 60")
     });
@@ -8046,7 +8046,7 @@ fn xml_tree_view_aligns_rows_navigates_and_shows_source_without_writing() {
         "xml_tree_view",
         compare(&[dir.path().join("a.xml"), dir.path().join("b.xml")]),
     );
-    gui.click(tr("analysis.tree"));
+    gui.click(tr("view.mode_tree"));
     let summary = trf(
         "analysis.tree_summary",
         &[
@@ -8096,7 +8096,7 @@ fn value_tree_view_aligns_json_yaml_and_toml_by_key() {
         "value_tree_view",
         compare(&[dir.path().join("a.json"), dir.path().join("b.json")]),
     );
-    gui.click(tr("analysis.tree"));
+    gui.click(tr("view.mode_tree"));
     let summary = trf(
         "analysis.tree_summary",
         &[
@@ -8153,7 +8153,7 @@ fn xml_tree_key_rules_pair_reordered_elements_and_warn_about_duplicates() {
         "xml_tree_keys",
         compare(&[dir.path().join("a.xml"), dir.path().join("b.xml")]),
     );
-    gui.click(tr("analysis.tree"));
+    gui.click(tr("view.mode_tree"));
     gui.wait_until("tree", |gui| gui.shows(tr("analysis.tree_expand_changes")));
     gui.click(tr("analysis.tree_keys"));
     gui.type_text("book@id");
@@ -8165,7 +8165,7 @@ fn xml_tree_key_rules_pair_reordered_elements_and_warn_about_duplicates() {
         "xml_tree_duplicates",
         compare(&[dir.path().join("a.xml"), dir.path().join("c.xml")]),
     );
-    gui.click(tr("analysis.tree"));
+    gui.click(tr("view.mode_tree"));
     gui.wait_until("tree", |gui| gui.shows(tr("analysis.tree_expand_changes")));
     gui.click(tr("analysis.tree_keys"));
     gui.type_text("book@id");
@@ -8200,7 +8200,7 @@ fn semantic_tree_groups_paths_and_an_array_key_pairs_moved_elements() {
         "semantic_tree",
         compare(&[dir.path().join("a.json"), dir.path().join("b.json")]),
     );
-    gui.click(tr("analysis.semantic"));
+    gui.click(tr("view.mode_semantic"));
     let wait_for = |gui: &mut Gui, label: &str| gui.wait_until(label, |gui| gui.shows(label));
     wait_for(&mut gui, "[\"items\"] (4)");
     assert!(gui.shows("[\"name\"] (1)"));
@@ -8249,7 +8249,7 @@ fn yaml_and_toml_compares_offer_the_semantic_view() {
                 dir.path().join(format!("b.{ext}")),
             ]),
         );
-        gui.click(tr("analysis.semantic"));
+        gui.click(tr("view.mode_semantic"));
         gui.wait_until(before, |gui| gui.shows(before));
         assert!(gui.shows("[\"db\"][\"port\"] (1)"));
         assert!(gui.shows(tr("analysis.array_key")));
@@ -8309,7 +8309,7 @@ fn start_page_baselines_open_frozen_binary_bytes_without_original_inputs() {
     std::fs::write(a.join("merge.txt"), "one\n").unwrap();
     std::fs::write(b.join("merge.txt"), "<<<<<<< ours\none\n").unwrap();
     let mut gui = Gui::start("baseline_binary", None);
-    gui.click(tr("baseline.title"));
+    gui.click(tr("start.baselines"));
     gui.click(tr("baseline.left"));
     gui.type_text(&format!("folder:{}", a.display()));
     gui.click(tr("baseline.right"));
@@ -8379,7 +8379,7 @@ fn semantic_source_navigation_merges_the_selected_later_block_only() {
         "semantic_source_merge",
         compare(&[dir.path().join("a.json"), dir.path().join("b.json")]),
     );
-    gui.click(tr("analysis.semantic"));
+    gui.click(tr("view.mode_semantic"));
     let source = format!("{} 2:6", tr("analysis.source"));
     gui.wait_until(&source, |gui| gui.shows(&source));
     gui.click(&source);
@@ -8696,7 +8696,7 @@ fn folder_chips_count_each_kind_and_hide_it() {
         "{}  (1)",
         trf("stats.only_in", &[("side", tr("side.left").into())])
     );
-    assert!(gui.shows(&format!("{}  (3)", tr("analysis.all"))));
+    assert!(gui.shows(&format!("{}  (3)", tr("view.all"))));
     assert!(gui.shows(&format!("{}  (1)", tr("view.different"))));
     assert!(gui.shows(&only_left));
     assert!(gui.shows("same.txt"));
@@ -8711,7 +8711,7 @@ fn folder_chips_count_each_kind_and_hide_it() {
     gui.frames(3);
     assert!(!gui.shows("gone.txt"));
 
-    gui.click(&format!("{}  (3)", tr("analysis.all")));
+    gui.click(&format!("{}  (3)", tr("view.all")));
     gui.frames(3);
     assert!(gui.shows("same.txt") && gui.shows("gone.txt"));
 }
@@ -9043,7 +9043,7 @@ fn the_xml_tree_takes_the_keyboard_with_tab_alone_and_moves_with_the_arrow_keys(
         "xml_tree_keyboard",
         compare(&[dir.path().join("a.xml"), dir.path().join("b.xml")]),
     );
-    gui.click(tr("analysis.tree"));
+    gui.click(tr("view.mode_tree"));
     gui.wait_until("the tree rows", |gui| {
         gui.widgets
             .iter()
@@ -9057,7 +9057,7 @@ fn the_xml_tree_takes_the_keyboard_with_tab_alone_and_moves_with_the_arrow_keys(
     );
 
     let tree = gui.tab_to("the tree", |w| w.role == accesskit::Role::Tree);
-    assert_eq!(tree.label, tr("analysis.tree"), "the tree is not named");
+    assert_eq!(tree.label, tr("view.mode_tree"), "the tree is not named");
 
     // The arrow keys move through the rows from there, with no click first, and what the
     // keyboard is on is named after the row, which is what a screen reader reads out.
@@ -9937,7 +9937,7 @@ fn a_revision_of_a_file_opens_in_the_same_views_as_two_files() {
     let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples");
     // Check the available views independently of transient loading controls.
     let views = |gui: &Gui| {
-        ["analysis.text", "analysis.table", "analysis.formatted"].map(|key| {
+        ["view.mode_text", "view.mode_table", "view.mode_formatted"].map(|key| {
             gui.controls
                 .iter()
                 .any(|w| w.role == accesskit::Role::Button && named(w, tr(key)))
