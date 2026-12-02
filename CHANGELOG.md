@@ -23,8 +23,8 @@ release on GitHub uses its section of this file as the release notes.
 - *Options → General* sets an *Interface font* for menus, dialogs, lists and toolbars and a *Code
   font* for the text, diff and binary views, each a family and a size in points. By default both
   follow the desktop's fonts (KDE Plasma, GNOME, fontconfig, San Francisco on macOS, and on Windows
-  10.5 pt Segoe UI for the interface, Fluent's 14 px body text, and 11 pt for code, larger or
-  smaller in proportion to a changed message font), found in the system and user font folders, so
+  10.5 pt Segoe UI for the interface, Fluent's 14 px body text, larger or smaller in proportion to
+  a changed message font, and 11 pt for code), found in the system and user font folders, so
   the application no longer falls back to its built-in fonts where the fonts sit at other paths, as
   on openSUSE. The family lists every installed font, fixed-width ones first for code. The size is
   typed in points, to a tenth of a point: 6 pt to 24 pt on macOS and 18 pt elsewhere for the
@@ -89,7 +89,8 @@ release on GitHub uses its section of this file as the release notes.
 - The view switch (Text, Table, Formatted, Semantic, Tree) and its tips, the *All* chip of the
   folder filters and the *Release summary / Compare baselines* card on the start page are
   translated, as is the aligned tree's name for screen readers. Merge verification findings show in
-  the interface language, while saved reports and JSON keep them in English.
+  Traditional Chinese when that is the interface language, while saved reports and JSON keep them
+  in English.
 - Folder lists, the remote compare list and folder reports name size and date columns as each
   language does, such as *Tamanho (Esquerda)* rather than *Esquerda Tamanho*. Folder summaries say
   "1 different" in the singular where the language has one (*1 diferente*, *1 différent*), and

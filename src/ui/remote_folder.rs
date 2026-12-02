@@ -645,7 +645,7 @@ impl RemoteFolder {
             );
         };
         caption(
-            cols.name.min + 24.0,
+            cols.name.min + theme::icon_px(16.0) + 8.0,
             Align2::LEFT_CENTER,
             tr("col.name").into(),
         );
@@ -971,7 +971,12 @@ fn remote_compare_row(
     } else {
         (Icon::File, p.text_dim)
     };
-    let icon_rect = Rect::from_center_size(pos2(cols.name.min + 8.0, mid), egui::Vec2::splat(16.0));
+    // The icon grows with the interface font, and the name starts past it.
+    let icon_w = theme::icon_px(16.0);
+    let icon_rect = Rect::from_center_size(
+        pos2(cols.name.min + icon_w / 2.0, mid),
+        egui::Vec2::splat(icon_w),
+    );
     crate::ui::icons::paint(ui.painter(), icon_rect, icon, tint);
     let font = FontId::proportional(theme::size::dense());
     let (folder, name) = match row.path.rfind('/') {
@@ -986,7 +991,7 @@ fn remote_compare_row(
     };
     job.append(folder, 0.0, format(p.text_dim));
     job.append(name, 0.0, format(p.text));
-    let left = cols.name.min + 24.0;
+    let left = cols.name.min + icon_w + 8.0;
     let galley = egui::WidgetText::from(job).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
