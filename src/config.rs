@@ -154,7 +154,9 @@ impl FontChoice {
     }
 
     /// Where the size in use falls along [`Self::scale_stops`], in stops: 2.5 is halfway
-    /// between the third and the fourth.
+    /// between the third and the fourth. A size past the first or last stop, such as one typed
+    /// or kept from a scale no longer offered, is up to a stop beyond it (-0.5 is half the
+    /// first step below the first stop), so that the slider doesn't show it on that stop.
     pub fn scale_at(
         &self,
         system: &crate::ui::system_fonts::SystemFont,
@@ -167,8 +169,25 @@ impl FontChoice {
         let size = self.size_in(system, range);
         let last = stops.len() - 1;
         let at = |p: usize| Self::scale_size(system, stops[p], range);
-        if size <= at(0) {
-            return 0.0;
+        // Past an end, in steps the size of the step beside it.
+        let beyond = |from: f32, step: f32| {
+            if step > 0.0 {
+                ((size - from) / step).clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        if size < at(0) {
+            let step = if last > 0 { at(1) - at(0) } else { 0.0 };
+            return beyond(at(0), step).min(0.0);
+        }
+        if size > at(last) {
+            let step = if last > 0 {
+                at(last) - at(last - 1)
+            } else {
+                0.0
+            };
+            return last as f32 + beyond(at(last), step).max(0.0);
         }
         (0..last)
             .find(|&p| size <= at(p + 1))
@@ -1181,10 +1200,18 @@ mod tests {
         assert_eq!(font.scale_stop(&system, &range), None);
         let at = font.scale_at(&system, &range);
         assert!((at - 2.5).abs() < 0.01, "{at}");
+        // Past the end stops, up to a stop beyond them, rather than on them: a size kept from
+        // a scale no longer offered, such as 0.8x (10.4), is not shown as 0.9x.
         font.size = 40.0;
-        assert_eq!(font.scale_at(&system, &range), 4.0);
+        assert_eq!(font.scale_at(&system, &range), 5.0);
         font.size = 6.0;
-        assert_eq!(font.scale_at(&system, &range), 0.0);
+        assert_eq!(font.scale_at(&system, &range), -1.0);
+        font.size = 11.05;
+        let at = font.scale_at(&system, &range);
+        assert!((at + 0.5).abs() < 0.01, "{at}");
+        font.size = 10.4;
+        assert_eq!(font.scale_stop(&system, &range), None);
+        assert!(font.scale_at(&system, &range) < 0.0);
         // A stop past the largest size allowed stops at it.
         let ui = 6.0..=18.0;
         assert_eq!(FontChoice::scale_size(&system, 4, &ui), 18.0);

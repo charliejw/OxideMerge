@@ -804,10 +804,10 @@ pub fn tool_group<R>(ui: &mut Ui, caption: Option<&str>, add: impl FnOnce(&mut U
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(galley.size().x, outline), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, galley.text()));
-        (rect.left(), galley)
+        (rect, galley)
     });
     let r = outlined_group(ui, add);
-    if let Some((left, galley)) = caption {
+    if let Some((caption_rect, galley)) = caption {
         // The glyphs are centered rather than the line: the line of a CJK UI font such as
         // Microsoft JhengHei UI has a deep descent, which would leave the caption a pixel or
         // two above the buttons beside it.
@@ -817,15 +817,19 @@ pub fn tool_group<R>(ui: &mut Ui, caption: Option<&str>, add: impl FnOnce(&mut U
         } else {
             galley.size().y / 2.0
         };
-        let ppp = ui.pixels_per_point();
-        let y = ((r.response.rect.center().y - ink_mid) * ppp).round() / ppp;
-        // Dimmed with the toolbar when it can't be used, as a label would be.
-        let color = if ui.is_enabled() {
-            p.text_dim
+        // On the outline's row: when the outline wrapped onto the next row, as it can before
+        // the group's width is known, the caption stays centered on its own place instead.
+        let outline = r.response.rect;
+        let middle = if caption_rect.y_range().contains(outline.center().y) {
+            outline.center().y
         } else {
-            p.text_disabled
+            caption_rect.center().y
         };
-        ui.painter().galley(egui::pos2(left, y), galley, color);
+        let ppp = ui.pixels_per_point();
+        let y = ((middle - ink_mid) * ppp).round() / ppp;
+        // A disabled toolbar's painter already fades it, as it would a label.
+        ui.painter()
+            .galley(egui::pos2(caption_rect.left(), y), galley, p.text_dim);
     }
     let height = r.response.rect.height();
     let height_id = width_id.with("height");
@@ -1099,8 +1103,10 @@ pub fn stop_slider(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let y = rect.top() + track_h / 2.0;
-        let at = picked.map_or(at, |s| s as f32).clamp(0.0, last as f32);
-        let hx = x_of(at);
+        // A value past an end stop is drawn past it, within the slider, so that it isn't taken
+        // for that stop: its dot and label stay unmarked.
+        let at = picked.map_or(at, |s| s as f32);
+        let hx = x_of(at).clamp(rect.left() + HANDLE, rect.right() - HANDLE);
         let track = |a: f32, b: f32, color: Color32| {
             painter.rect_filled(
                 Rect::from_min_max(egui::pos2(a, y - 2.0), egui::pos2(b, y + 2.0)),
@@ -1109,7 +1115,7 @@ pub fn stop_slider(
             );
         };
         track(x_of(0.0), x_of(last as f32), p.control_active);
-        track(x_of(0.0), hx, p.accent);
+        track(x_of(0.0), hx.clamp(x_of(0.0), x_of(last as f32)), p.accent);
         for (i, g) in galleys.into_iter().enumerate() {
             let x = x_of(i as f32);
             let reached = i as f32 <= at + 0.001;
