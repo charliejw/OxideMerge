@@ -1745,7 +1745,7 @@ fn zip_name(rel: &Path) -> String {
 }
 
 /// The permission bits of `md` for an archive entry.
-fn mode_of(md: &std::fs::Metadata) -> u32 {
+pub(super) fn mode_of(md: &std::fs::Metadata) -> u32 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

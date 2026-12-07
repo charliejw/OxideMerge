@@ -11,6 +11,7 @@ the [README](../README.md) and the [user guide](user-guide.adoc).
 - [Make targets](#make-targets)
 - [How outcomes are named](#how-outcomes-are-named)
 - [File clipboard](#file-clipboard)
+- [Folder patch ZIP](#folder-patch-zip)
 - [Testing](#testing)
 - [Continuous integration](#continuous-integration)
 - [Releases](#releases)
@@ -159,6 +160,24 @@ flowchart LR
     C -->|Root files only| E[Write top-level file and folder references to the clipboard]
     D --> E
     E --> F[Paste in the file manager]
+```
+
+## Folder patch ZIP
+
+In a comparison of two local folders, select the files and right-click **Export patch ZIP → Left**
+or **Right**. The export includes the selected files present on that side. For example, exporting
+`config/app.toml` from the right side `/other/Release` with `/work/Current` on the left saves
+`/work/parche Release/parche Release.zip`. The ZIP contains `config/app.toml`.
+
+The worker compresses the files into a temporary ZIP before creating the destination directory.
+If the destination already exists, the export reports the conflict and keeps that directory intact.
+
+```mermaid
+flowchart LR
+    A[Choose the source side] --> B[Collect selected files present on that side]
+    B --> C[Compress files with their source-relative paths]
+    C --> D[Create the patch directory beside the left folder]
+    D --> E[Publish the ZIP in that directory]
 ```
 
 ## Testing

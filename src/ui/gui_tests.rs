@@ -3483,6 +3483,82 @@ fn folder_context_menu_copies_the_selected_files_with_their_relative_paths() {
 }
 
 #[test]
+fn folder_context_menu_exports_selected_files_as_patch_zips() {
+    let dir = tempfile::tempdir().unwrap();
+    let left_parent = dir.path().join("local");
+    let right_parent = dir.path().join("other");
+    let left = left_parent.join("Left Version");
+    let right = right_parent.join("Right Version");
+    write(
+        &left,
+        &[
+            ("left-only.txt", "left only"),
+            ("config/deep/settings.txt", "old settings"),
+        ],
+    );
+    write(
+        &right,
+        &[
+            ("right-only.txt", "right only"),
+            ("config/deep/settings.txt", "new settings"),
+            ("config/unselected.txt", "not selected"),
+        ],
+    );
+    let mut gui = Gui::start("folder_patch_zip", compare(&[left, right]));
+    let Content::Folder(view) = &mut gui.app.tabs[0].content else {
+        panic!("expected a folder comparison");
+    };
+    view.select_matching("*-only.txt;settings.txt", &gui.app.cfg);
+    gui.settle();
+
+    for (row, side, folder, expected_files) in [
+        (
+            "right-only.txt",
+            "side.left",
+            "Left Version",
+            [
+                ("left-only.txt", "left only"),
+                ("config/deep/settings.txt", "old settings"),
+            ],
+        ),
+        (
+            "left-only.txt",
+            "side.right",
+            "Right Version",
+            [
+                ("right-only.txt", "right only"),
+                ("config/deep/settings.txt", "new settings"),
+            ],
+        ),
+    ] {
+        open_folder_context_submenu(&mut gui, row, "cmd.export_patch_zip");
+        gui.click(tr(side));
+        gui.settle();
+        let name = format!("parche {folder}");
+        let output = left_parent.join(&name).join(format!("{name}.zip"));
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+        assert_eq!(zip.len(), expected_files.len());
+        for (name, expected) in expected_files {
+            let entry = zip.by_name(name).unwrap();
+            assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
+            assert_eq!(std::io::read_to_string(entry).unwrap(), expected);
+        }
+    }
+    assert!(!right_parent.join("parche Right Version").exists());
+    assert!(gui.errors().is_empty());
+
+    let output = left_parent.join("parche Right Version/parche Right Version.zip");
+    let original_zip = std::fs::read(&output).unwrap();
+    gui.click("right-only.txt");
+    open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.export_patch_zip");
+    assert!(!gui.widget(tr("side.left")).enabled);
+    gui.click(tr("side.right"));
+    gui.settle();
+    assert_eq!(std::fs::read(output).unwrap(), original_zip);
+    assert_eq!(gui.errors().len(), 1);
+}
+
+#[test]
 fn compare_clipboard_opens_the_clipboard_text_on_the_left_and_a_blank_right_side() {
     set_test_clipboard(Ok("one\ntwo\n"));
     let mut gui = Gui::start("compare_clipboard", None);

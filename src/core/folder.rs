@@ -1374,6 +1374,86 @@ pub fn prepare_clipboard_files(
     Ok((entries, Some(staging)))
 }
 
+/// Compresses the selected regular files under `root` into a new `parche <root name>` folder
+/// beside `left_root`. The finished ZIP preserves paths relative to `root` and is published
+/// only after all files have been read. Any existing destination is kept intact.
+pub fn export_patch_zip(
+    left_root: &Path,
+    root: &Path,
+    paths: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Result<PathBuf> {
+    use super::fsutil;
+    use zip::write::SimpleFileOptions;
+
+    if paths.is_empty() {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+    }
+    let left_root = std::path::absolute(left_root)?;
+    let root = std::path::absolute(root)?;
+    let left_root = if left_root.ends_with("..") {
+        left_root.canonicalize()?
+    } else {
+        left_root
+    };
+    let parent = left_root
+        .parent()
+        .with_context(|| format!("No parent folder for {}", left_root.display()))?;
+    let named_root = if root.ends_with("..") {
+        Cow::Owned(root.canonicalize()?)
+    } else {
+        Cow::Borrowed(root.as_path())
+    };
+    let source_name = named_root
+        .file_name()
+        .with_context(|| format!("No folder name for {}", root.display()))?;
+    let mut name = std::ffi::OsString::from("parche ");
+    name.push(source_name);
+    let output_dir = parent.join(&name);
+    name.push(".zip");
+    let output = output_dir.join(name);
+
+    let mut temp = tempfile::Builder::new()
+        .prefix(".oxidemerge-patch-")
+        .tempfile_in(fsutil::long_path_for(parent, 32))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(temp.as_file_mut()));
+    for path in paths {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("{}", tr("problem.canceled"));
+        }
+        let path = std::path::absolute(path)?;
+        check_below(&path, &root)?;
+        let relative = path.strip_prefix(&root)?;
+        // ZIP paths use forward slashes. A literal backslash could become a separator on extraction.
+        if relative.to_str().is_none()
+            || relative
+                .iter()
+                .any(|part| part.as_encoded_bytes().contains(&b'\\'))
+        {
+            bail!("{}: invalid ZIP entry name", relative.display());
+        }
+        let mut file = fsutil::open_regular(&path).with_context(|| path.display().to_string())?;
+        let metadata = file.metadata()?;
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .unix_permissions(super::archive::mode_of(&metadata))
+            .large_file(metadata.len() >= u64::from(u32::MAX));
+        zip.start_file_from_path(relative, options)?;
+        std::io::copy(&mut file, &mut zip).with_context(|| path.display().to_string())?;
+    }
+    zip.finish()?.into_inner().map_err(|err| err.into_error())?;
+    if cancel.load(Ordering::Relaxed) {
+        bail!("{}", tr("problem.canceled"));
+    }
+
+    std::fs::create_dir(&output_dir).with_context(|| output_dir.display().to_string())?;
+    if let Err(err) = temp.persist_noclobber(fsutil::long_path(&output)) {
+        let _ = std::fs::remove_dir(&output_dir);
+        return Err(err.error).with_context(|| output.display().to_string());
+    }
+    Ok(output)
+}
+
 fn check_below(path: &Path, root: &Path) -> Result<()> {
     if !path
         .strip_prefix(root)

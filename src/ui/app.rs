@@ -3869,6 +3869,8 @@ pub struct OxideMergeApp {
     file_clipboard: Option<arboard::Clipboard>,
     /// The current selection being prepared for the file clipboard.
     file_clipboard_copy: Option<super::analysis::Task<ClipboardFileList>>,
+    /// Patch ZIPs being compressed and saved outside the UI thread.
+    patch_zip_exports: Vec<super::analysis::Task<PathBuf>>,
     /// Keep the temporary files on the clipboard alive across tab closes.
     file_clipboard_temps: Vec<std::sync::Arc<tempfile::TempDir>>,
     #[cfg(test)]
@@ -5842,6 +5844,7 @@ impl OxideMergeApp {
             clipboard_read: None,
             file_clipboard: None,
             file_clipboard_copy: None,
+            patch_zip_exports: Vec::new(),
             file_clipboard_temps: Vec::new(),
             #[cfg(test)]
             test_copied_files: None,
@@ -6592,6 +6595,31 @@ impl OxideMergeApp {
                 "msg.clipboard_files_failed",
                 &[("err", err.to_string())],
             ));
+        }
+    }
+
+    /// Reports each export after its ZIP has been saved or the worker has failed.
+    fn poll_patch_zip_exports(&mut self, ctx: &egui::Context) {
+        let mut completed = Vec::new();
+        self.patch_zip_exports
+            .retain_mut(|export| match export.poll() {
+                Some(result) => {
+                    completed.push(result);
+                    false
+                }
+                None => true,
+            });
+        for result in completed {
+            match result {
+                Ok(path) => self.notify(trf(
+                    "msg.patch_zip_saved",
+                    &[("file", path.display().to_string())],
+                )),
+                Err(err) => self.error(trf("msg.patch_zip_failed", &[("err", format!("{err:#}"))])),
+            }
+        }
+        if !self.patch_zip_exports.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
@@ -15274,6 +15302,8 @@ impl OxideMergeApp {
             let outcome = self.tabs.get(self.active).and_then(|t| t.content.outcome());
             let (s, outcome) = if self.file_clipboard_copy.is_some() {
                 (tr("msg.copying").to_string(), Some(Outcome::Busy))
+            } else if !self.patch_zip_exports.is_empty() {
+                (tr("msg.patch_zip_writing").to_string(), Some(Outcome::Busy))
             } else {
                 (s, outcome)
             };
@@ -18217,6 +18247,16 @@ impl eframe::App for OxideMergeApp {
                 FolderAction::CopyFiles { root, paths } => {
                     self.start_file_clipboard_copy(root, paths);
                 }
+                FolderAction::ExportPatchZip {
+                    left_root,
+                    root,
+                    paths,
+                } => {
+                    self.patch_zip_exports
+                        .push(super::analysis::Task::start(move |cancel, _| {
+                            folder::export_patch_zip(&left_root, &root, &paths, cancel)
+                        }));
+                }
                 FolderAction::FilterChanged(spec) => {
                     self.cfg.add_recent_filter(&spec);
                     self.cfg.filter = spec;
@@ -18323,6 +18363,7 @@ impl eframe::App for OxideMergeApp {
         self.manage_workspaces_dialog(ctx);
         self.poll_clipboard(ctx);
         self.poll_file_clipboard_copy(ctx);
+        self.poll_patch_zip_exports(ctx);
         self.git_dialog(ctx);
         if let Some(r) = &mut self.sync_recovery {
             if !r.show(ctx) {
@@ -18470,6 +18511,7 @@ impl OxideMergeApp {
     fn busy(&self) -> bool {
         !self.opening.is_empty()
             || self.file_clipboard_copy.is_some()
+            || !self.patch_zip_exports.is_empty()
             || self
                 .tabs
                 .iter()
