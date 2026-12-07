@@ -1374,9 +1374,9 @@ pub fn prepare_clipboard_files(
     Ok((entries, Some(staging)))
 }
 
-/// Compresses the selected regular files under `root` into a new `parche <root name>` folder
-/// beside `left_root`. The finished ZIP preserves paths relative to `root` and is published
-/// only after all files have been read. Any existing destination is kept intact.
+/// Compresses the selected regular files under `root` into a `parche <root name>` folder
+/// beside `left_root`, reusing the folder if it exists. The finished ZIP preserves paths
+/// relative to `root` and atomically replaces any previous ZIP at the same path.
 pub fn export_patch_zip(
     left_root: &Path,
     root: &Path,
@@ -1413,9 +1413,15 @@ pub fn export_patch_zip(
     name.push(".zip");
     let output = output_dir.join(name);
 
+    let output_dir_exists = output_dir.is_dir();
+    let staging_dir = if output_dir_exists {
+        &output_dir
+    } else {
+        parent
+    };
     let mut temp = tempfile::Builder::new()
         .prefix(".oxidemerge-patch-")
-        .tempfile_in(fsutil::long_path_for(parent, 32))?;
+        .tempfile_in(fsutil::long_path_for(staging_dir, 32))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(temp.as_file_mut()));
     for path in paths {
         if cancel.load(Ordering::Relaxed) {
@@ -1446,10 +1452,22 @@ pub fn export_patch_zip(
         bail!("{}", tr("problem.canceled"));
     }
 
-    std::fs::create_dir(&output_dir).with_context(|| output_dir.display().to_string())?;
-    if let Err(err) = temp.persist_noclobber(fsutil::long_path(&output)) {
-        let _ = std::fs::remove_dir(&output_dir);
-        return Err(err.error).with_context(|| output.display().to_string());
+    let created_dir = if output_dir_exists {
+        false
+    } else {
+        match std::fs::create_dir(&output_dir) {
+            Ok(()) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && output_dir.is_dir() => {
+                false
+            }
+            Err(err) => return Err(err).with_context(|| output_dir.display().to_string()),
+        }
+    };
+    if let Err(err) = fsutil::persist(temp, &output) {
+        if created_dir {
+            let _ = std::fs::remove_dir(&output_dir);
+        }
+        return Err(err).with_context(|| output.display().to_string());
     }
     Ok(output)
 }
@@ -1627,6 +1645,23 @@ pub fn status_counts(items: &[DirItem]) -> (usize, usize, usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_patch_zip_export_keeps_the_previous_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("source");
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("selected.txt");
+        std::fs::write(&file, "original patch").unwrap();
+        let cancel = AtomicBool::new(false);
+        let output = export_patch_zip(&root, &root, std::slice::from_ref(&file), &cancel).unwrap();
+        let original = std::fs::read(&output).unwrap();
+
+        std::fs::write(&file, "updated patch").unwrap();
+        let paths = [file, root.join("missing.txt")];
+        assert!(export_patch_zip(&root, &root, &paths, &cancel).is_err());
+        assert_eq!(std::fs::read(output).unwrap(), original);
+    }
 
     #[cfg(unix)]
     #[test]

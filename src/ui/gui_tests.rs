@@ -3489,6 +3489,8 @@ fn folder_context_menu_exports_selected_files_as_patch_zips() {
     let right_parent = dir.path().join("other");
     let left = left_parent.join("Left Version");
     let right = right_parent.join("Right Version");
+    let left_patch_dir = left_parent.join("parche Left Version");
+    write(&left_patch_dir, &[("notes.txt", "left notes")]);
     write(
         &left,
         &[
@@ -3545,17 +3547,25 @@ fn folder_context_menu_exports_selected_files_as_patch_zips() {
         }
     }
     assert!(!right_parent.join("parche Right Version").exists());
+    assert_eq!(read(&left_patch_dir.join("notes.txt")), "left notes");
     assert!(gui.errors().is_empty());
 
-    let output = left_parent.join("parche Right Version/parche Right Version.zip");
-    let original_zip = std::fs::read(&output).unwrap();
+    let right_patch_dir = left_parent.join("parche Right Version");
+    write(&right_patch_dir, &[("notes.txt", "right notes")]);
     gui.click("right-only.txt");
     open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.export_patch_zip");
     assert!(!gui.widget(tr("side.left")).enabled);
     gui.click(tr("side.right"));
     gui.settle();
-    assert_eq!(std::fs::read(output).unwrap(), original_zip);
-    assert_eq!(gui.errors().len(), 1);
+    let output = right_patch_dir.join("parche Right Version.zip");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(zip.len(), 1);
+    assert_eq!(
+        std::io::read_to_string(zip.by_name("right-only.txt").unwrap()).unwrap(),
+        "right only"
+    );
+    assert_eq!(read(&right_patch_dir.join("notes.txt")), "right notes");
+    assert!(gui.errors().is_empty());
 }
 
 #[test]

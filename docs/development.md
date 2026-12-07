@@ -169,15 +169,16 @@ or **Right**. The export includes the selected files present on that side. For e
 `config/app.toml` from the right side `/other/Release` with `/work/Current` on the left saves
 `/work/parche Release/parche Release.zip`. The ZIP contains `config/app.toml`.
 
-The worker compresses the files into a temporary ZIP before creating the destination directory.
-If the destination already exists, the export reports the conflict and keeps that directory intact.
+The worker compresses the files into a temporary ZIP. It reuses the destination directory if it
+exists and replaces the previous ZIP only after compression succeeds. Other files in the directory
+are preserved.
 
 ```mermaid
 flowchart LR
     A[Choose the source side] --> B[Collect selected files present on that side]
     B --> C[Compress files with their source-relative paths]
-    C --> D[Create the patch directory beside the left folder]
-    D --> E[Publish the ZIP in that directory]
+    C --> D[Use or create the patch directory beside the left folder]
+    D --> E[Publish the ZIP, replacing the previous one if present]
 ```
 
 ## Testing

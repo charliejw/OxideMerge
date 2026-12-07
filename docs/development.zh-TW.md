@@ -159,14 +159,14 @@ flowchart LR
 匯出內容包含該側存在的選取檔案。例如，左側是 `/work/Current`、右側是 `/other/Release` 時，從右側
 匯出 `config/app.toml` 會儲存至 `/work/parche Release/parche Release.zip`，壓縮檔內的路徑是 `config/app.toml`。
 
-背景工作會先將檔案壓縮到暫存 ZIP，再建立目的資料夾。若目的資料夾已存在，匯出時會顯示衝突並保留現有資料夾。
+背景工作會先將檔案壓縮到暫存 ZIP。若目的資料夾已存在，便直接使用。壓縮成功後才會取代原有的 ZIP，並保留資料夾中的其他檔案。
 
 ```mermaid
 flowchart LR
     A[選擇來源側] --> B[收集該側存在的選取檔案]
     B --> C[依來源側的相對路徑壓縮檔案]
-    C --> D[在左側資料夾旁建立修補資料夾]
-    D --> E[將 ZIP 放到新資料夾中]
+    C --> D[使用或建立左側資料夾旁的修補資料夾]
+    D --> E[儲存 ZIP 並取代原有的 ZIP]
 ```
 
 ## 測試
