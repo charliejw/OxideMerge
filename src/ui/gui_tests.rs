@@ -690,6 +690,47 @@ const ALT: Modifiers = Modifiers::ALT;
 const CMD: Modifiers = Modifiers::COMMAND;
 
 #[test]
+fn the_open_dialog_keeps_focus_on_the_chosen_path_field() {
+    let mut gui = Gui::start("open_dialog_path_focus", None);
+    gui.app.start_paths = [
+        "left-folder".into(),
+        "base-folder".into(),
+        "right-folder".into(),
+    ];
+    gui.frame();
+    gui.click(tr("start.more_options"));
+    assert!(gui.app.open_dlg.is_some());
+
+    let assert_focus = |gui: &Gui, expected: &str| {
+        assert_eq!(gui.focus.as_ref().map(|w| w.label.as_str()), Some(expected));
+    };
+    assert_focus(&gui, "left-folder");
+    gui.click_at(gui.widget("right-folder").rect.center());
+    assert_focus(&gui, "right-folder");
+    gui.key(CMD, Key::A);
+    gui.type_text("edited-right");
+    let paths = &gui.app.open_dlg.as_ref().unwrap().paths;
+    assert_eq!(
+        (paths[0].as_str(), paths[2].as_str()),
+        ("left-folder", "edited-right")
+    );
+
+    gui.tab(true);
+    assert_focus(&gui, "left-folder");
+    gui.tab(false);
+    assert_focus(&gui, "edited-right");
+    gui.tab(false);
+    assert_focus(&gui, tr("btn.compare"));
+
+    gui.click(tr("label.three_way"));
+    gui.click_at(gui.widget("left-folder").rect.center());
+    gui.tab(false);
+    assert_focus(&gui, "base-folder");
+    gui.tab(false);
+    assert_focus(&gui, "edited-right");
+}
+
+#[test]
 fn a_recent_path_picked_in_the_open_dialog_fills_its_field_and_closes_the_list() {
     let mut gui = Gui::start("open_dialog_recent", None);
     gui.app.cfg.recent_paths = vec!["/tmp/one.txt".into(), "/tmp/two.txt".into()];

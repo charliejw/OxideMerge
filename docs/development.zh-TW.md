@@ -212,6 +212,16 @@ OXIDEMERGE_TEST_CASES=20000 cargo test --release regress
 
 ### 視窗測試
 
+在「選擇檔案或資料夾」對話框中，按一下路徑欄位即可將鍵盤焦點移到該欄位。Tab 會依序移到目前顯示的各個路徑欄位，
+再移到「比較」與「取消」。Shift+Tab 會以相反順序移動焦點。
+
+```mermaid
+flowchart LR
+    A[左側] -->|雙方比較| C[右側]
+    A -->|三方比較| B[中間] --> C
+    C --> D[比較] --> E[取消] --> A
+```
+
 若要以實際的程式視窗進行測試，請執行 `make gui-smoke` 或 `scripts/gui-smoke.sh path/to/oxidemerge`。
 指令碼會檢查雙檔、三檔與資料夾比較。 Linux 沒有顯示環境時，會自動啟動 Xvfb。設定
 `OXIDEMERGE_SMOKE_REPORT=<file>` 後，程式會在比較完成時，將分頁與訊息寫入該檔案，然後關閉。

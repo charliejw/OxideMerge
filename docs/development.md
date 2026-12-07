@@ -227,6 +227,16 @@ OXIDEMERGE_TEST_CASES=20000 cargo test --release regress
 
 ### Window tests
 
+In *Select files or folders*, clicking a path field gives it keyboard focus. Tab moves through
+the visible path fields before *Compare* and *Cancel*. Shift+Tab reverses that order.
+
+```mermaid
+flowchart LR
+    A[Left] -->|Two-way| C[Right]
+    A -->|Three-way| B[Middle] --> C
+    C --> D[Compare] --> E[Cancel] --> A
+```
+
 To test with real program windows, run `make gui-smoke` or
 `scripts/gui-smoke.sh path/to/oxidemerge`. The script checks two-file, three-file and folder
 comparisons. On Linux without a display, it starts Xvfb. If you set

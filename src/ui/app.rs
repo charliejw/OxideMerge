@@ -15777,7 +15777,8 @@ impl OxideMergeApp {
                 keep = false;
             }
             let sides = if d.three_way { 3 } else { 2 };
-            let mut first_path = None;
+            // Tab visits the visible paths in row order before the footer buttons.
+            let mut focus_order = Vec::with_capacity(sides + 2);
             egui::Grid::new("open_grid")
                 .num_columns(2)
                 .spacing(widgets::FORM_SPACING)
@@ -15799,9 +15800,6 @@ impl OxideMergeApp {
                             let w = *field_w.get_or_insert(ui.available_width() - trailing - 16.0);
                             let field =
                                 comparison_path_field(ui, &mut d.paths[s], &self.pending_remote, w);
-                            if first_path.is_none() {
-                                first_path = Some(field.clone());
-                            }
                             ui.add_space(4.0);
                             let recent_id = egui::Id::unique(("open_recent", s));
                             let r = widgets::icon_button_enabled(
@@ -15873,6 +15871,7 @@ impl OxideMergeApp {
                             );
                             let trailing = ui.min_rect().right() - field.rect.right();
                             ui.data_mut(|m| m.insert_temp(trailing_id, trailing));
+                            focus_order.push(field);
                         });
                         ui.end_row();
                     }
@@ -15971,8 +15970,6 @@ impl OxideMergeApp {
                         ui.end_row();
                     });
             });
-            let mut ok_r = None;
-            let mut cancel_r = None;
             widgets::dialog_footer(ui, |ui| {
                 let ok = widgets::primary_button(ui, tr("btn.compare"));
                 if ok.clicked()
@@ -15990,13 +15987,11 @@ impl OxideMergeApp {
                         d.read_only.swap(0, 2);
                     }
                 });
-                ok_r = Some(ok);
-                cancel_r = Some(cancel);
+                focus_order.extend([ok, cancel]);
             });
-            if let (Some(keys), Some(path), Some(ok), Some(cancel)) =
-                (keys, first_path.as_ref(), ok_r.as_ref(), cancel_r.as_ref())
-            {
-                keys.end(ui.ctx(), &[path, ok, cancel]);
+            if let Some(keys) = keys {
+                let controls: Vec<_> = focus_order.iter().collect();
+                keys.end(ui.ctx(), &controls);
             }
         });
         if modal.should_close() {
