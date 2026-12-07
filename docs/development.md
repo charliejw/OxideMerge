@@ -141,16 +141,24 @@ taxonomy says what kind of thing happened, not what happened.
 The folder row's context menu uses the full selection when the row is selected, or just the
 clicked row otherwise. The submenu enables each side with at least one selected file present.
 
-The app uses arboard's native file list for pasting into a file manager. It keeps the clipboard
-owner alive for Linux. When a file list references extracted or downloaded files, the app keeps
-their temporary directories until the next successful file copy to the clipboard or app exit.
+If a selected file is in a subfolder, a worker copies the selection into a temporary tree using
+paths relative to the chosen side. For example, selecting `README.md` and `config/app.toml`
+publishes `README.md` and `config/` to the clipboard. The tree contains only the selected files.
+A selection of files at the root uses those files directly.
+
+The app publishes the entries as arboard's native file list and keeps the clipboard owner alive
+for Linux. It retains temporary files referenced by the clipboard across tab closes, until
+another file list is published or the app exits. A failed preparation leaves the previous file
+list available.
 
 ```mermaid
 flowchart LR
     A[Right-click a folder comparison row] --> B[Choose the side to copy from]
     B --> C[Collect selected files present on that side]
-    C --> D[Write file references to the system clipboard]
-    D --> E[Paste in the file manager]
+    C -->|File in a subfolder| D[Prepare a temporary tree with relative paths]
+    C -->|Root files only| E[Write top-level file and folder references to the clipboard]
+    D --> E
+    E --> F[Paste in the file manager]
 ```
 
 ## Testing

@@ -8,7 +8,7 @@ use crate::core::archive;
 use crate::core::conflict;
 use crate::core::diff::{DiffAlgorithm, DiffOptions, InlineMode, WhitespaceMode};
 use crate::core::filter::{self, FileFilter, FltFilter, FLT_PREFIX};
-use crate::core::folder::CompareMethod;
+use crate::core::folder::{self, CompareMethod};
 use crate::core::patch::{self, PatchStyle};
 use crate::core::project::{self, Project};
 use crate::core::recovery;
@@ -3867,7 +3867,9 @@ pub struct OxideMergeApp {
     clipboard_read: Option<std::sync::mpsc::Receiver<ClipboardRead>>,
     /// Keep the file clipboard owner alive on Linux, where pasting can request its data later.
     file_clipboard: Option<arboard::Clipboard>,
-    /// Keep the extracted or fetched files on the clipboard alive across tab closes.
+    /// The current selection being prepared for the file clipboard.
+    file_clipboard_copy: Option<super::analysis::Task<ClipboardFileList>>,
+    /// Keep the temporary files on the clipboard alive across tab closes.
     file_clipboard_temps: Vec<std::sync::Arc<tempfile::TempDir>>,
     #[cfg(test)]
     test_copied_files: Option<Vec<PathBuf>>,
@@ -4109,6 +4111,12 @@ const MAX_CLIPBOARD_MIB: usize = 64;
 
 /// What became of reading the clipboard: its text, or why there is none.
 type ClipboardRead = Result<String, String>;
+
+/// A list ready for the native clipboard and the temporary directories it refers to.
+struct ClipboardFileList {
+    paths: Vec<PathBuf>,
+    temps: Vec<std::sync::Arc<tempfile::TempDir>>,
+}
 
 /// The system clipboard's current text. It can take seconds (on X11, waiting for the program
 /// holding the clipboard), so it is read on a thread of its own.
@@ -5833,6 +5841,7 @@ impl OxideMergeApp {
             manage_workspaces: false,
             clipboard_read: None,
             file_clipboard: None,
+            file_clipboard_copy: None,
             file_clipboard_temps: Vec::new(),
             #[cfg(test)]
             test_copied_files: None,
@@ -6552,19 +6561,46 @@ impl OxideMergeApp {
         }
     }
 
-    /// Publishes files still on disk to the native clipboard and holds any temporary sources.
-    fn copy_files_to_clipboard(&mut self, paths: Vec<PathBuf>) -> anyhow::Result<()> {
-        let paths: Vec<_> = paths
-            .into_iter()
-            .filter(|path| path.is_file())
-            .map(std::path::absolute)
-            .collect::<std::io::Result<_>>()?;
-        if paths.is_empty() {
-            return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+    /// Prepares the latest selection on a worker, retaining its source files during the copy.
+    fn start_file_clipboard_copy(&mut self, root: PathBuf, paths: Vec<PathBuf>) {
+        let mut temps = self
+            .tabs
+            .get(self.active)
+            .map(Tab::shown_temps)
+            .unwrap_or_default();
+        self.file_clipboard_copy = Some(super::analysis::Task::start(move |cancel, _| {
+            let (paths, staging) = folder::prepare_clipboard_files(root, paths, cancel)?;
+            temps.retain(|temp| paths.iter().any(|path| path.starts_with(temp.path())));
+            temps.extend(staging.map(std::sync::Arc::new));
+            Ok(ClipboardFileList { paths, temps })
+        }));
+    }
+
+    /// Publishes the completed files so a staging error leaves the previous clipboard intact.
+    fn poll_file_clipboard_copy(&mut self, ctx: &egui::Context) {
+        let Some(copy) = &mut self.file_clipboard_copy else {
+            return;
+        };
+        let Some(result) = copy.poll() else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            return;
+        };
+        self.file_clipboard_copy = None;
+        ctx.request_repaint();
+        if let Err(err) = result.and_then(|files| self.publish_file_clipboard(files)) {
+            self.error(trf(
+                "msg.clipboard_files_failed",
+                &[("err", err.to_string())],
+            ));
         }
+    }
+
+    /// Keeps the files and clipboard owner available for the system's later paste request.
+    fn publish_file_clipboard(&mut self, files: ClipboardFileList) -> anyhow::Result<()> {
         #[cfg(test)]
         if let Some(copied) = &mut self.test_copied_files {
-            *copied = paths;
+            *copied = files.paths;
+            self.file_clipboard_temps = files.temps;
             return Ok(());
         }
 
@@ -6572,15 +6608,8 @@ impl OxideMergeApp {
             Some(clipboard) => clipboard,
             empty => empty.insert(arboard::Clipboard::new()?),
         };
-        clipboard.set().file_list(&paths)?;
-        self.file_clipboard_temps = self
-            .tabs
-            .get(self.active)
-            .map(Tab::shown_temps)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|temp| paths.iter().any(|path| path.starts_with(temp.path())))
-            .collect();
+        clipboard.set().file_list(&files.paths)?;
+        self.file_clipboard_temps = files.temps;
         Ok(())
     }
 
@@ -15243,6 +15272,11 @@ impl OxideMergeApp {
                 })
                 .unwrap_or_else(|| tr("app.ready").to_string());
             let outcome = self.tabs.get(self.active).and_then(|t| t.content.outcome());
+            let (s, outcome) = if self.file_clipboard_copy.is_some() {
+                (tr("msg.copying").to_string(), Some(Outcome::Busy))
+            } else {
+                (s, outcome)
+            };
             let color = outcome.map_or(p.border_strong, |o| o.color(&p));
             let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
             ui.painter().circle_filled(dot.center(), 3.5, color);
@@ -18180,13 +18214,8 @@ impl eframe::App for OxideMergeApp {
                         ..Default::default()
                     });
                 }
-                FolderAction::CopyFiles(paths) => {
-                    if let Err(err) = self.copy_files_to_clipboard(paths) {
-                        self.error(trf(
-                            "msg.clipboard_files_failed",
-                            &[("err", err.to_string())],
-                        ));
-                    }
+                FolderAction::CopyFiles { root, paths } => {
+                    self.start_file_clipboard_copy(root, paths);
                 }
                 FolderAction::FilterChanged(spec) => {
                     self.cfg.add_recent_filter(&spec);
@@ -18293,6 +18322,7 @@ impl eframe::App for OxideMergeApp {
         self.workspace_save_dialog(ctx);
         self.manage_workspaces_dialog(ctx);
         self.poll_clipboard(ctx);
+        self.poll_file_clipboard_copy(ctx);
         self.git_dialog(ctx);
         if let Some(r) = &mut self.sync_recovery {
             if !r.show(ctx) {
@@ -18439,6 +18469,7 @@ impl OxideMergeApp {
 
     fn busy(&self) -> bool {
         !self.opening.is_empty()
+            || self.file_clipboard_copy.is_some()
             || self
                 .tabs
                 .iter()

@@ -51,8 +51,11 @@ pub enum FolderAction {
     OpenFolders {
         paths: Vec<PathBuf>,
     },
-    /// Put the selected files from one side on the system clipboard as file references.
-    CopyFiles(Vec<PathBuf>),
+    /// Copy the selected files with their paths relative to the chosen side's root.
+    CopyFiles {
+        root: PathBuf,
+        paths: Vec<PathBuf>,
+    },
     /// The filter was changed from the folder view; it becomes the default for new compares.
     FilterChanged(String),
     /// The compare method or subfolder option was changed from the folder view.
@@ -5550,12 +5553,13 @@ impl FolderView {
                     .ctx()
                     .copy_text(self.items[i].path(&self.roots[s]).display().to_string()),
                 MenuCmd::CopyFiles(row, side) => {
+                    let root = self.roots[side].clone();
                     let paths = self
                         .clipboard_files(row)
                         .filter(|it| it.exists[side])
-                        .map(|it| it.path(&self.roots[side]))
+                        .map(|it| it.path(&root))
                         .collect();
-                    result = Some(FolderAction::CopyFiles(paths));
+                    result = Some(FolderAction::CopyFiles { root, paths });
                 }
                 MenuCmd::CopyTo(s) => self.pick_copy_destination(s),
                 MenuCmd::SelectPattern => self.open_select_pattern(),

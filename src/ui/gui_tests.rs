@@ -3345,6 +3345,25 @@ fn a_workspace_leaves_out_temporary_copies_and_is_not_saved_empty() {
         .contains(&tr("msg.workspace_nothing").to_string()));
 }
 
+fn open_folder_context_submenu(gui: &mut Gui, file: &str, submenu: &'static str) {
+    let at = gui.widget(file).rect.center();
+    gui.events.push(Event::PointerMoved(at));
+    gui.frame();
+    for pressed in [true, false] {
+        gui.events.push(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        gui.frame();
+    }
+    gui.frames(3);
+    let at = gui.widget(tr(submenu)).rect.center();
+    gui.events.push(Event::PointerMoved(at));
+    gui.frames(3);
+}
+
 #[test]
 fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
     let dir = tempfile::tempdir().unwrap();
@@ -3368,26 +3387,7 @@ fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
         }),
     );
     gui.app.test_copied_files = Some(Vec::new());
-    let open_submenu = |gui: &mut Gui, file: &str, submenu: &'static str| {
-        let at = gui.widget(file).rect.center();
-        gui.events.push(Event::PointerMoved(at));
-        gui.frame();
-        for pressed in [true, false] {
-            gui.events.push(Event::PointerButton {
-                pos: at,
-                button: PointerButton::Secondary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-            gui.frame();
-        }
-        gui.frames(3);
-        let at = gui.widget(tr(submenu)).rect.center();
-        gui.events.push(Event::PointerMoved(at));
-        gui.frames(3);
-    };
-
-    open_submenu(&mut gui, "right-only.txt", "cmd.copy_path");
+    open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.copy_path");
     gui.click(tr("side.right"));
     assert_eq!(
         gui.copied,
@@ -3396,14 +3396,14 @@ fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
     gui.copied.clear();
 
     gui.key(Modifiers::COMMAND, Key::A);
-    open_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
+    open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
     gui.click(tr("side.left"));
     let mut copied = gui.app.test_copied_files.clone().unwrap();
     copied.sort();
     assert_eq!(copied, [left.join("both.txt"), left.join("left only.txt")]);
 
     gui.click("left only.txt");
-    open_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
+    open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
     assert!(!gui.widget(tr("side.left")).enabled);
     gui.click(tr("side.right"));
     assert_eq!(
@@ -3411,6 +3411,75 @@ fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
         [right.join("right-only.txt")]
     );
     assert!(gui.copied.is_empty());
+}
+
+#[test]
+fn folder_context_menu_copies_the_selected_files_with_their_relative_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let left = dir.path().join("left");
+    let right = dir.path().join("right");
+    write(&left, &[("settings/deep/selected.txt", "old settings")]);
+    write(
+        &right,
+        &[
+            ("README.md", "read me"),
+            ("settings/deep/selected.txt", "new settings"),
+            ("settings/deep/unselected.txt", "private note"),
+            ("settings/selected.txt", "same name, different content"),
+        ],
+    );
+    let mut gui = Gui::start("copy_files_with_relative_paths", compare(&[left, right]));
+    gui.app.test_copied_files = Some(Vec::new());
+    let Content::Folder(view) = &mut gui.app.tabs[0].content else {
+        panic!("expected a folder comparison");
+    };
+    view.select_matching("README.md;selected.txt", &gui.app.cfg);
+    gui.settle();
+    open_folder_context_submenu(&mut gui, "README.md", "cmd.copy_files_to_clipboard");
+    gui.click(tr("side.right"));
+    let clipboard_before = gui.app.test_copied_files.clone().unwrap();
+    let mut entries = clipboard_before.clone();
+    entries.sort();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|p| p.file_name().unwrap())
+            .collect::<Vec<_>>(),
+        ["README.md", "settings"]
+    );
+
+    gui.app.close_tab(0, true);
+    gui.settle();
+    let staging = entries[0].parent().unwrap().to_path_buf();
+    let destination = dir.path().join("pasted");
+    std::fs::create_dir(&destination).unwrap();
+    for entry in entries {
+        let target = destination.join(entry.file_name().unwrap());
+        crate::core::folder::copy_under(&entry, &target, &destination, None).unwrap();
+    }
+    assert_eq!(read(&destination.join("README.md")), "read me");
+    assert_eq!(
+        read(&destination.join("settings/deep/selected.txt")),
+        "new settings"
+    );
+    assert_eq!(
+        read(&destination.join("settings/selected.txt")),
+        "same name, different content"
+    );
+    assert!(!destination.join("settings/deep/unselected.txt").exists());
+
+    gui.app
+        .start_file_clipboard_copy(destination.clone(), vec![destination.join("missing.txt")]);
+    gui.settle();
+    assert_eq!(gui.app.test_copied_files.as_ref(), Some(&clipboard_before));
+    assert!(staging.is_dir());
+
+    let root_file = destination.join("README.md");
+    gui.app
+        .start_file_clipboard_copy(destination, vec![root_file.clone()]);
+    gui.settle();
+    assert_eq!(gui.app.test_copied_files.as_deref().unwrap(), [root_file]);
+    assert!(!staging.exists());
 }
 
 #[test]

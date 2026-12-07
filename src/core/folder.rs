@@ -7,7 +7,7 @@ use crate::i18n::tr;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1324,6 +1324,54 @@ pub fn copy_under(
         &mut Vec::new(),
         keep.as_ref().map(|(f, r)| (*f, r.as_str())),
     )
+}
+
+/// Prepares top-level clipboard entries for the selected files under `root`. A nested selection
+/// is copied into a temporary tree. The caller keeps that tree alive while the clipboard uses it.
+pub fn prepare_clipboard_files(
+    root: PathBuf,
+    paths: Vec<PathBuf>,
+    cancel: &AtomicBool,
+) -> Result<(Vec<PathBuf>, Option<tempfile::TempDir>)> {
+    let root = std::path::absolute(root)?;
+    let paths: Vec<_> = paths
+        .into_iter()
+        .filter(|path| path.is_file())
+        .map(std::path::absolute)
+        .collect::<std::io::Result<_>>()?;
+    if paths.is_empty() {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+    }
+    if paths.iter().all(|path| path.parent() == Some(&root)) {
+        return Ok((paths, None));
+    }
+
+    let staging = tempfile::Builder::new()
+        .prefix("oxidemerge-clipboard-")
+        .tempdir()?;
+    let stage_root = std::path::absolute(staging.path())?;
+    let mut created_dirs = BTreeSet::new();
+    for path in paths {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("{}", tr("problem.canceled"));
+        }
+        check_below(&path, &root)?;
+        let relative = path.strip_prefix(&root)?;
+        let mut parent = stage_root.clone();
+        for component in relative.parent().into_iter().flat_map(Path::components) {
+            parent.push(component);
+            // Creating each distinct directory once surfaces name collisions on the temporary
+            // filesystem, even when two source directories have different files inside them.
+            if created_dirs.insert(parent.clone()) {
+                std::fs::create_dir(&parent).with_context(|| format!("{}", relative.display()))?;
+            }
+        }
+        super::fsutil::copy_atomic_new(&path, &stage_root.join(relative))?;
+    }
+    let entries = std::fs::read_dir(&stage_root)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<_>>()?;
+    Ok((entries, Some(staging)))
 }
 
 fn check_below(path: &Path, root: &Path) -> Result<()> {
