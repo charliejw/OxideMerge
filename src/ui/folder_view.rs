@@ -51,6 +51,8 @@ pub enum FolderAction {
     OpenFolders {
         paths: Vec<PathBuf>,
     },
+    /// Put the selected files from one side on the system clipboard as file references.
+    CopyFiles(Vec<PathBuf>),
     /// The filter was changed from the folder view; it becomes the default for new compares.
     FilterChanged(String),
     /// The compare method or subfolder option was changed from the folder view.
@@ -307,6 +309,7 @@ enum MenuCmd {
     SystemOpen(usize, usize),
     Reveal(usize, usize),
     CopyPath(usize, usize),
+    CopyFiles(usize, usize),
     CopyTo(usize),
     SelectPattern,
     Bookmark(usize),
@@ -2348,6 +2351,18 @@ impl FolderView {
     }
 
     // ---------- operations ----------
+
+    /// The file rows for a clipboard command. Right-clicking outside the selection targets
+    /// just that row, including on the frame before the selection changes.
+    fn clipboard_files(&self, row: usize) -> impl Iterator<Item = &DirItem> {
+        let selection = self.selected.contains(&row).then_some(&self.selected);
+        let clicked_row = selection.is_none().then_some(row);
+        clicked_row
+            .into_iter()
+            .chain(selection.into_iter().flatten().copied())
+            .map(|index| &self.items[index])
+            .filter(|item| !item.is_dir)
+    }
 
     fn selected_targets(&self) -> Vec<usize> {
         // skip items whose ancestor is also selected
@@ -5396,6 +5411,17 @@ impl FolderView {
                                     }
                                 }
                             });
+                            widgets::submenu(ui, tr("cmd.copy_files_to_clipboard"), |ui| {
+                                for s in 0..n {
+                                    let enabled = self.clipboard_files(idx).any(|it| it.exists[s]);
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new(side_name(s, n)))
+                                        .clicked()
+                                    {
+                                        menu = Some(MenuCmd::CopyFiles(idx, s));
+                                    }
+                                }
+                            });
                             ui.separator();
                             if ui.button(tr("cmd.toggle_bookmark")).clicked() {
                                 menu = Some(MenuCmd::Bookmark(idx));
@@ -5523,6 +5549,14 @@ impl FolderView {
                 MenuCmd::CopyPath(i, s) => ui
                     .ctx()
                     .copy_text(self.items[i].path(&self.roots[s]).display().to_string()),
+                MenuCmd::CopyFiles(row, side) => {
+                    let paths = self
+                        .clipboard_files(row)
+                        .filter(|it| it.exists[side])
+                        .map(|it| it.path(&self.roots[side]))
+                        .collect();
+                    result = Some(FolderAction::CopyFiles(paths));
+                }
                 MenuCmd::CopyTo(s) => self.pick_copy_destination(s),
                 MenuCmd::SelectPattern => self.open_select_pattern(),
                 MenuCmd::Bookmark(i) => {

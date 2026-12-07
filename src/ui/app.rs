@@ -3865,6 +3865,12 @@ pub struct OxideMergeApp {
     manage_workspaces: bool,
     /// The clipboard being read for [`Cmd::CompareClipboard`].
     clipboard_read: Option<std::sync::mpsc::Receiver<ClipboardRead>>,
+    /// Keep the file clipboard owner alive on Linux, where pasting can request its data later.
+    file_clipboard: Option<arboard::Clipboard>,
+    /// Keep the extracted or fetched files on the clipboard alive across tab closes.
+    file_clipboard_temps: Vec<std::sync::Arc<tempfile::TempDir>>,
+    #[cfg(test)]
+    test_copied_files: Option<Vec<PathBuf>>,
     about: bool,
     help: bool,
     /// Searchable tab switcher overlay.
@@ -5826,6 +5832,10 @@ impl OxideMergeApp {
             workspace_save_dlg: None,
             manage_workspaces: false,
             clipboard_read: None,
+            file_clipboard: None,
+            file_clipboard_temps: Vec::new(),
+            #[cfg(test)]
+            test_copied_files: None,
             rule_dlg: None,
             about: false,
             help: false,
@@ -6540,6 +6550,38 @@ impl OxideMergeApp {
             }
             Err(e) => self.error(e.to_string()),
         }
+    }
+
+    /// Publishes files still on disk to the native clipboard and holds any temporary sources.
+    fn copy_files_to_clipboard(&mut self, paths: Vec<PathBuf>) -> anyhow::Result<()> {
+        let paths: Vec<_> = paths
+            .into_iter()
+            .filter(|path| path.is_file())
+            .map(std::path::absolute)
+            .collect::<std::io::Result<_>>()?;
+        if paths.is_empty() {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+        }
+        #[cfg(test)]
+        if let Some(copied) = &mut self.test_copied_files {
+            *copied = paths;
+            return Ok(());
+        }
+
+        let clipboard = match &mut self.file_clipboard {
+            Some(clipboard) => clipboard,
+            empty => empty.insert(arboard::Clipboard::new()?),
+        };
+        clipboard.set().file_list(&paths)?;
+        self.file_clipboard_temps = self
+            .tabs
+            .get(self.active)
+            .map(Tab::shown_temps)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|temp| paths.iter().any(|path| path.starts_with(temp.path())))
+            .collect();
+        Ok(())
     }
 
     /// Deletes the workspace at `idx` of [`Config::workspaces`], with an Undo in its message.
@@ -18142,6 +18184,14 @@ impl eframe::App for OxideMergeApp {
                         skip_recent: true,
                         ..Default::default()
                     });
+                }
+                FolderAction::CopyFiles(paths) => {
+                    if let Err(err) = self.copy_files_to_clipboard(paths) {
+                        self.error(trf(
+                            "msg.clipboard_files_failed",
+                            &[("err", err.to_string())],
+                        ));
+                    }
                 }
                 FolderAction::FilterChanged(spec) => {
                     self.cfg.add_recent_filter(&spec);

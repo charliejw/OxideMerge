@@ -76,7 +76,7 @@ tree-sitter-javascript = "0.25.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-c = "0.24.2"
 tree-sitter-cpp = "0.23.4"
-arboard = "3"
+arboard = "3.7"
 ssh2 = { version = "0.9", features = ["vendored-openssl", "openssl-on-win32"] }
 # The TLS stack and root certificates `ureq` already builds, used for FTPS.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }

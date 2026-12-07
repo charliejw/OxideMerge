@@ -10,6 +10,7 @@ the [README](../README.md) and the [user guide](user-guide.adoc).
 - [Build from source](#build-from-source)
 - [Make targets](#make-targets)
 - [How outcomes are named](#how-outcomes-are-named)
+- [File clipboard](#file-clipboard)
 - [Testing](#testing)
 - [Continuous integration](#continuous-integration)
 - [Releases](#releases)
@@ -134,6 +135,23 @@ compatibility surface, so do not rename a variant without a release note. `Probl
 the translated short name (`problem.*` in `lang/*.json`) for a view that leads with the kind of
 problem before the detail of what went wrong. The detail stays the feature's own wording: the
 taxonomy says what kind of thing happened, not what happened.
+
+## File clipboard
+
+The folder row's context menu uses the full selection when the row is selected, or just the
+clicked row otherwise. The submenu enables each side with at least one selected file present.
+
+The app uses arboard's native file list for pasting into a file manager. It keeps the clipboard
+owner alive for Linux. When a file list references extracted or downloaded files, the app keeps
+their temporary directories until the next successful file copy to the clipboard or app exit.
+
+```mermaid
+flowchart LR
+    A[Right-click a folder comparison row] --> B[Choose the side to copy from]
+    B --> C[Collect selected files present on that side]
+    C --> D[Write file references to the system clipboard]
+    D --> E[Paste in the file manager]
+```
 
 ## Testing
 

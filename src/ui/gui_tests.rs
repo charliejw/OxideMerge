@@ -3305,6 +3305,74 @@ fn a_workspace_leaves_out_temporary_copies_and_is_not_saved_empty() {
 }
 
 #[test]
+fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
+    let dir = tempfile::tempdir().unwrap();
+    let left = dir.path().join("left");
+    let right = dir.path().join("right");
+    std::fs::create_dir_all(left.join("subfolder")).unwrap();
+    std::fs::create_dir(&right).unwrap();
+    for file in [
+        left.join("both.txt"),
+        left.join("left only.txt"),
+        right.join("both.txt"),
+        right.join("right-only.txt"),
+    ] {
+        std::fs::write(file, "file\n").unwrap();
+    }
+    let mut gui = Gui::start(
+        "copy_folder_files_to_clipboard",
+        Some(OpenRequest {
+            paths: vec![left.clone(), right.clone()],
+            ..Default::default()
+        }),
+    );
+    gui.app.test_copied_files = Some(Vec::new());
+    let open_submenu = |gui: &mut Gui, file: &str, submenu: &'static str| {
+        let at = gui.widget(file).rect.center();
+        gui.events.push(Event::PointerMoved(at));
+        gui.frame();
+        for pressed in [true, false] {
+            gui.events.push(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            gui.frame();
+        }
+        gui.frames(3);
+        let at = gui.widget(tr(submenu)).rect.center();
+        gui.events.push(Event::PointerMoved(at));
+        gui.frames(3);
+    };
+
+    open_submenu(&mut gui, "right-only.txt", "cmd.copy_path");
+    gui.click(tr("side.right"));
+    assert_eq!(
+        gui.copied,
+        [right.join("right-only.txt").display().to_string()]
+    );
+    gui.copied.clear();
+
+    gui.key(Modifiers::COMMAND, Key::A);
+    open_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
+    gui.click(tr("side.left"));
+    let mut copied = gui.app.test_copied_files.clone().unwrap();
+    copied.sort();
+    assert_eq!(copied, [left.join("both.txt"), left.join("left only.txt")]);
+
+    gui.click("left only.txt");
+    open_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
+    assert!(!gui.widget(tr("side.left")).enabled);
+    gui.click(tr("side.right"));
+    assert_eq!(
+        gui.app.test_copied_files.as_deref().unwrap(),
+        [right.join("right-only.txt")]
+    );
+    assert!(gui.copied.is_empty());
+}
+
+#[test]
 fn compare_clipboard_opens_the_clipboard_text_on_the_left_and_a_blank_right_side() {
     set_test_clipboard(Ok("one\ntwo\n"));
     let mut gui = Gui::start("compare_clipboard", None);
