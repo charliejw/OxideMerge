@@ -3397,10 +3397,17 @@ fn folder_context_menu_copies_the_selected_files_from_the_chosen_side() {
 
     gui.key(Modifiers::COMMAND, Key::A);
     open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
-    gui.click(tr("side.left"));
+    gui.click(&format!("{} (3/4)", tr("side.left")));
     let mut copied = gui.app.test_copied_files.clone().unwrap();
     copied.sort();
-    assert_eq!(copied, [left.join("both.txt"), left.join("left only.txt")]);
+    assert_eq!(
+        copied,
+        [
+            left.join("both.txt"),
+            left.join("left only.txt"),
+            left.join("subfolder"),
+        ]
+    );
 
     gui.click("left only.txt");
     open_folder_context_submenu(&mut gui, "right-only.txt", "cmd.copy_files_to_clipboard");
@@ -3483,6 +3490,152 @@ fn folder_context_menu_copies_the_selected_files_with_their_relative_paths() {
 }
 
 #[test]
+fn folder_context_menu_transfers_whole_selected_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let left = dir.path().join("left");
+    let right = dir.path().join("right");
+    write(&left, &[("outer/left.txt", "left only")]);
+    let files = [
+        ("outer/selected/chosen.txt", "chosen side"),
+        ("outer/selected/deep/inside.txt", "nested file"),
+        ("outer/selected/.hidden", "hidden from comparison"),
+    ];
+    write(&right, &files);
+    write(&right, &[("outer/unselected.txt", "outside the selection")]);
+    std::fs::create_dir(right.join("outer/selected/empty")).unwrap();
+
+    let mut cfg = config();
+    cfg.folder.skip_hidden = true;
+    let mut gui = Gui::with_config(
+        "folder_context_transfers_folders",
+        cfg,
+        compare(&[left, right]),
+    );
+    gui.app.test_copied_files = Some(Vec::new());
+    let Content::Folder(view) = &mut gui.app.tabs[0].content else {
+        panic!("expected a folder comparison");
+    };
+    // Selecting a child folder as well must not copy or archive its files twice.
+    view.select_matching("selected;deep", &gui.app.cfg);
+    gui.settle();
+    assert!(!gui.shows(".hidden"));
+
+    open_folder_context_submenu(&mut gui, "selected", "cmd.copy_files_to_clipboard");
+    assert!(!gui.widget(tr("side.left")).enabled);
+    gui.click(tr("side.right"));
+    gui.settle();
+    let [outer] = gui.app.test_copied_files.as_deref().unwrap() else {
+        panic!("expected one top-level clipboard entry");
+    };
+    assert_eq!(outer.file_name().unwrap(), "outer");
+    let staging = outer.parent().unwrap();
+    for (name, contents) in files {
+        assert_eq!(read(&staging.join(name)), contents);
+    }
+    assert!(outer.join("selected/empty").is_dir());
+    assert!(!outer.join("unselected.txt").exists());
+
+    open_folder_context_submenu(&mut gui, "selected", "cmd.export_patch_zip");
+    assert!(!gui.widget(tr("side.left")).enabled);
+    gui.click(tr("side.right"));
+    gui.settle();
+    let output = dir.path().join("parche right/parche right.zip");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(zip.len(), 6);
+    for (name, contents) in files {
+        assert_eq!(
+            std::io::read_to_string(zip.by_name(name).unwrap()).unwrap(),
+            contents
+        );
+    }
+    for name in [
+        "outer/selected/",
+        "outer/selected/deep/",
+        "outer/selected/empty/",
+    ] {
+        assert!(zip.by_name(name).unwrap().is_dir());
+    }
+    assert!(gui.errors().is_empty(), "{:?}", gui.errors());
+}
+
+#[test]
+fn folder_context_menu_transfers_a_selected_folder_alongside_a_selected_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let left = dir.path().join("left");
+    let right = dir.path().join("right");
+    write(&left, &[("data/database.json", "old database")]);
+    let files = [
+        ("data/database.json", "new database"),
+        ("data/nested/settings.json", "nested settings"),
+        ("WebApiVto.xml", "selected file outside data"),
+    ];
+    write(&right, &files);
+    write(&right, &[("WebApiVto.dll", "unselected file outside data")]);
+    let mut gui = Gui::start(
+        "folder_context_transfers_folder_and_file",
+        compare(&[left, right.clone()]),
+    );
+    gui.app.test_copied_files = Some(Vec::new());
+    for name in ["data", "nested"] {
+        let expand = trf("folder.expand", &[("name", name.into())]);
+        if gui.shows(&expand) {
+            gui.click(&expand);
+        }
+    }
+    gui.click("data");
+    gui.modifiers = CMD;
+    gui.click("settings.json");
+    gui.click("WebApiVto.xml");
+    gui.modifiers = Modifiers::NONE;
+
+    // The hovered file is inside the selected folder, but not itself explicitly selected.
+    open_folder_context_submenu(&mut gui, "database.json", "cmd.copy_files_to_clipboard");
+    let partial_left = format!("{} (1/2)", tr("side.left"));
+    assert!(gui.widget(&partial_left).enabled);
+    gui.click(tr("side.right"));
+    let mut copied = gui.app.test_copied_files.clone().unwrap();
+    copied.sort();
+    assert_eq!(copied, [right.join("WebApiVto.xml"), right.join("data")]);
+
+    open_folder_context_submenu(&mut gui, "database.json", "cmd.export_patch_zip");
+    gui.click(&partial_left);
+    let output = dir.path().join("parche left/parche left.zip");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    assert_eq!(
+        std::io::read_to_string(zip.by_name("data/database.json").unwrap()).unwrap(),
+        "old database"
+    );
+    assert!(zip.by_name("WebApiVto.xml").is_err());
+
+    open_folder_context_submenu(&mut gui, "database.json", "cmd.export_patch_zip");
+    gui.click(tr("side.right"));
+    let output = dir.path().join("parche right/parche right.zip");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(zip.len(), 5);
+    for (name, contents) in files {
+        assert_eq!(
+            std::io::read_to_string(zip.by_name(name).unwrap()).unwrap(),
+            contents
+        );
+    }
+    assert!(zip.by_name("data/").unwrap().is_dir());
+    assert!(zip.by_name("data/nested/").unwrap().is_dir());
+
+    // A primary click still lets the user deliberately select just the internal file.
+    gui.click("database.json");
+    open_folder_context_submenu(&mut gui, "database.json", "cmd.copy_files_to_clipboard");
+    gui.click(tr("side.right"));
+    let [data] = gui.app.test_copied_files.as_deref().unwrap() else {
+        panic!("expected only the staged data folder");
+    };
+    assert_eq!(data.file_name().unwrap(), "data");
+    assert_eq!(read(&data.join("database.json")), "new database");
+    assert!(!data.join("nested").exists());
+    assert!(gui.errors().is_empty(), "{:?}", gui.errors());
+}
+
+#[test]
 fn folder_context_menu_exports_selected_files_as_patch_zips() {
     let dir = tempfile::tempdir().unwrap();
     let left_parent = dir.path().join("local");
@@ -3534,7 +3687,7 @@ fn folder_context_menu_exports_selected_files_as_patch_zips() {
         ),
     ] {
         open_folder_context_submenu(&mut gui, row, "cmd.export_patch_zip");
-        gui.click(tr(side));
+        gui.click(&format!("{} (2/3)", tr(side)));
         gui.settle();
         let name = format!("parche {folder}");
         let output = left_parent.join(&name).join(format!("{name}.zip"));

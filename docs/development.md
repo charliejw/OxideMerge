@@ -139,13 +139,19 @@ taxonomy says what kind of thing happened, not what happened.
 
 ## File clipboard
 
-The folder row's context menu uses the full selection when the row is selected, or just the
-clicked row otherwise. The submenu enables each side with at least one selected file present.
+For clipboard copy and ZIP export, the context menu uses the selection when you right-click a
+selected row or anything inside a selected folder. Otherwise it uses just the clicked row.
+Selected folders are copied in full, including empty subfolders and files hidden
+from the comparison, along with any other selected files. To copy only specific files from a
+folder, select the files without selecting the folder itself. The submenu only enables sides
+where at least one target is present. For a partial selection, `Left (1/3)` means only one of the
+three targets exists on the left; clipboard copy and ZIP export never pull missing items from
+another side.
 
-If a selected file is in a subfolder, a worker copies the selection into a temporary tree using
+If a selected item is in a subfolder, a worker copies the selection into a temporary tree using
 paths relative to the chosen side. For example, selecting `README.md` and `config/app.toml`
-publishes `README.md` and `config/` to the clipboard. The tree contains only the selected files.
-A selection of files at the root uses those files directly.
+publishes `README.md` and `config/` to the clipboard, and the tree contains only the two files.
+Items at the root are used directly when no staging is needed.
 
 The app publishes the entries as arboard's native file list and keeps the clipboard owner alive
 for Linux. It retains temporary files referenced by the clipboard across tab closes, until
@@ -155,17 +161,18 @@ list available.
 ```mermaid
 flowchart LR
     A[Right-click a folder comparison row] --> B[Choose the side to copy from]
-    B --> C[Collect selected files present on that side]
-    C -->|File in a subfolder| D[Prepare a temporary tree with relative paths]
-    C -->|Root files only| E[Write top-level file and folder references to the clipboard]
+    B --> C[Collect selected files or folders present on that side]
+    C -->|Nested selection| D[Prepare a temporary tree with relative paths]
+    C -->|Root items only| E[Write top-level file and folder references to the clipboard]
     D --> E
     E --> F[Paste in the file manager]
 ```
 
 ## Folder patch ZIP
 
-In a comparison of two local folders, select the files and right-click **Export patch ZIP → Left**
-or **Right**. The export includes the selected files present on that side. For example, exporting
+In a comparison of two local folders, make a selection and right-click **Export patch ZIP → Left**
+or **Right**. The export uses the same selection rule as clipboard copy: selected files and
+complete selected folders, including empty subfolders. For example, exporting
 `config/app.toml` from the right side `/other/Release` with `/work/Current` on the left saves
 `/work/parche Release/parche Release.zip`. The ZIP contains `config/app.toml`.
 
@@ -175,8 +182,8 @@ are preserved.
 
 ```mermaid
 flowchart LR
-    A[Choose the source side] --> B[Collect selected files present on that side]
-    B --> C[Compress files with their source-relative paths]
+    A[Choose the source side] --> B[Collect selected files or folders present on that side]
+    B --> C[Compress the selection with source-relative paths]
     C --> D[Use or create the patch directory beside the left folder]
     D --> E[Publish the ZIP, replacing the previous one if present]
 ```

@@ -2362,16 +2362,52 @@ impl FolderView {
 
     // ---------- operations ----------
 
-    /// The file rows for a contextual copy or export. Right-clicking outside the selection targets
-    /// just that row, including on the frame before the selection changes.
-    fn context_files(&self, row: usize) -> impl Iterator<Item = &DirItem> {
-        let selection = self.selected.contains(&row).then_some(&self.selected);
-        let clicked_row = selection.is_none().then_some(row);
-        clicked_row
+    fn has_selected_ancestor(&self, row: usize) -> bool {
+        let mut parent = self.items[row].parent;
+        while let Some(index) = parent {
+            if self.selected.contains(&index) {
+                return true;
+            }
+            parent = self.items[index].parent;
+        }
+        false
+    }
+
+    /// Copy and export include each selected file or folder. A selected folder covers all its
+    /// descendants, both for opening the context menu and for avoiding duplicate entries.
+    fn context_transfer_items(&self, row: usize) -> impl Iterator<Item = &DirItem> {
+        let selection = (self.selected.contains(&row) || self.has_selected_ancestor(row))
+            .then_some(&self.selected);
+        selection
+            .is_none()
+            .then_some(row)
             .into_iter()
             .chain(selection.into_iter().flatten().copied())
+            .filter(move |&index| selection.is_none() || !self.has_selected_ancestor(index))
             .map(|index| &self.items[index])
-            .filter(|item| !item.is_dir)
+    }
+
+    fn pick_transfer_side(&self, ui: &mut Ui, row: usize) -> Option<usize> {
+        let n = self.n();
+        let mut total = 0;
+        let mut available = [0; 3];
+        for item in self.context_transfer_items(row) {
+            total += 1;
+            for (count, exists) in available.iter_mut().zip(item.exists) {
+                *count += usize::from(exists);
+            }
+        }
+        (0..n).find(|&side| {
+            let count = available[side];
+            let name = side_name(side, n);
+            let label = if count > 0 && count < total {
+                format!("{name} ({count}/{total})")
+            } else {
+                name.to_owned()
+            };
+            ui.add_enabled(count > 0, egui::Button::new(label))
+                .clicked()
+        })
     }
 
     fn selected_targets(&self) -> Vec<usize> {
@@ -2384,14 +2420,7 @@ impl FolderView {
                 if item.is_dir && item.status == CmpStatus::Error && item.error.is_some() {
                     return false;
                 }
-                let mut p = self.items[i].parent;
-                while let Some(pi) = p {
-                    if self.selected.contains(&pi) {
-                        return false;
-                    }
-                    p = self.items[pi].parent;
-                }
-                true
+                !self.has_selected_ancestor(i)
             })
             .collect()
     }
@@ -5301,7 +5330,10 @@ impl FolderView {
                     } else if resp.clicked() {
                         click = Some((vi, resp.ctx.input(|i| i.modifiers)));
                     }
-                    if resp.secondary_clicked() && !selected.contains(&idx) {
+                    if resp.secondary_clicked()
+                        && !selected.contains(&idx)
+                        && !self.has_selected_ancestor(idx)
+                    {
                         click = Some((vi, Modifiers::NONE));
                     }
                     resp.context_menu(|ui| {
@@ -5422,30 +5454,14 @@ impl FolderView {
                                 }
                             });
                             widgets::submenu(ui, tr("cmd.copy_files_to_clipboard"), |ui| {
-                                for s in 0..n {
-                                    let enabled = self.context_files(idx).any(|it| it.exists[s]);
-                                    if ui
-                                        .add_enabled(enabled, egui::Button::new(side_name(s, n)))
-                                        .clicked()
-                                    {
-                                        menu = Some(MenuCmd::CopyFiles(idx, s));
-                                    }
+                                if let Some(side) = self.pick_transfer_side(ui, idx) {
+                                    menu = Some(MenuCmd::CopyFiles(idx, side));
                                 }
                             });
                             if self.has_two_local_folders() {
                                 widgets::submenu(ui, tr("cmd.export_patch_zip"), |ui| {
-                                    for s in 0..n {
-                                        let enabled =
-                                            self.context_files(idx).any(|it| it.exists[s]);
-                                        if ui
-                                            .add_enabled(
-                                                enabled,
-                                                egui::Button::new(side_name(s, n)),
-                                            )
-                                            .clicked()
-                                        {
-                                            menu = Some(MenuCmd::ExportPatchZip(idx, s));
-                                        }
+                                    if let Some(side) = self.pick_transfer_side(ui, idx) {
+                                        menu = Some(MenuCmd::ExportPatchZip(idx, side));
                                     }
                                 });
                             }
@@ -5468,7 +5484,17 @@ impl FolderView {
                             if ui.button(tr("cmd.select_pattern")).clicked() {
                                 menu = Some(MenuCmd::SelectPattern);
                             }
-                            if menu.is_some() {
+                            if let Some(cmd) = &menu {
+                                // Only clipboard and ZIP treat a selected parent as covering the
+                                // clicked row. Keep the existing target for other bulk commands.
+                                if !selected.contains(&idx)
+                                    && matches!(
+                                        cmd,
+                                        MenuCmd::Op(_) | MenuCmd::CopyTo(_) | MenuCmd::SaveReview
+                                    )
+                                {
+                                    click = Some((vi, Modifiers::NONE));
+                                }
                                 ui.close();
                             }
                         })
@@ -5579,7 +5605,7 @@ impl FolderView {
                 MenuCmd::CopyFiles(row, side) | MenuCmd::ExportPatchZip(row, side) => {
                     let root = self.roots[side].clone();
                     let paths = self
-                        .context_files(row)
+                        .context_transfer_items(row)
                         .filter(|it| it.exists[side])
                         .map(|it| it.path(&root))
                         .collect();

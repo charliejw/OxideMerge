@@ -1326,8 +1326,51 @@ pub fn copy_under(
     )
 }
 
-/// Prepares top-level clipboard entries for the selected files under `root`. A nested selection
-/// is copied into a temporary tree. The caller keeps that tree alive while the clipboard uses it.
+/// Lists the selection before creating any staging files, which could otherwise be discovered
+/// when a selected folder contains the temporary or patch output directory.
+fn transfer_entries(
+    root: &Path,
+    paths: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Result<Vec<(PathBuf, bool)>> {
+    let mut entries = Vec::new();
+    for path in paths {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("{}", tr("problem.canceled"));
+        }
+        check_below(path, root)?;
+        let metadata =
+            std::fs::symlink_metadata(path).with_context(|| path.display().to_string())?;
+        if !metadata.is_dir() || destination_link(&metadata) {
+            entries.push((path.clone(), false));
+            continue;
+        }
+        // Like the folder comparison, don't descend into directory links. File links are read
+        // as regular files; unsupported entries (such as sockets) aren't copied recursively.
+        let mut walk = walkdir::WalkDir::new(path)
+            .follow_root_links(false)
+            .into_iter();
+        while let Some(entry) = walk.next() {
+            if cancel.load(Ordering::Relaxed) {
+                bail!("{}", tr("problem.canceled"));
+            }
+            let entry = entry?;
+            let kind = entry.file_type();
+            #[cfg(windows)]
+            if kind.is_dir() && destination_link(&entry.metadata()?) {
+                walk.skip_current_dir();
+                continue;
+            }
+            if kind.is_dir() || kind.is_file() || (kind.is_symlink() && entry.path().is_file()) {
+                entries.push((entry.into_path(), kind.is_dir()));
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// Prepares top-level clipboard entries for the selected files or folders under `root`. A
+/// nested selection is copied into a temporary tree kept alive while the clipboard uses it.
 pub fn prepare_clipboard_files(
     root: PathBuf,
     paths: Vec<PathBuf>,
@@ -1336,7 +1379,11 @@ pub fn prepare_clipboard_files(
     let root = std::path::absolute(root)?;
     let paths: Vec<_> = paths
         .into_iter()
-        .filter(|path| path.is_file())
+        .filter(|path| {
+            path.is_file()
+                || std::fs::symlink_metadata(path)
+                    .is_ok_and(|md| md.is_dir() && !destination_link(&md))
+        })
         .map(std::path::absolute)
         .collect::<std::io::Result<_>>()?;
     if paths.is_empty() {
@@ -1346,19 +1393,24 @@ pub fn prepare_clipboard_files(
         return Ok((paths, None));
     }
 
+    let entries = transfer_entries(&root, &paths, cancel)?;
     let staging = tempfile::Builder::new()
         .prefix("oxidemerge-clipboard-")
         .tempdir()?;
     let stage_root = std::path::absolute(staging.path())?;
     let mut created_dirs = BTreeSet::new();
-    for path in paths {
+    for (path, is_dir) in entries {
         if cancel.load(Ordering::Relaxed) {
             bail!("{}", tr("problem.canceled"));
         }
-        check_below(&path, &root)?;
         let relative = path.strip_prefix(&root)?;
+        let dirs = if is_dir {
+            Some(relative)
+        } else {
+            relative.parent()
+        };
         let mut parent = stage_root.clone();
-        for component in relative.parent().into_iter().flat_map(Path::components) {
+        for component in dirs.into_iter().flat_map(Path::components) {
             parent.push(component);
             // Creating each distinct directory once surfaces name collisions on the temporary
             // filesystem, even when two source directories have different files inside them.
@@ -1366,7 +1418,9 @@ pub fn prepare_clipboard_files(
                 std::fs::create_dir(&parent).with_context(|| format!("{}", relative.display()))?;
             }
         }
-        super::fsutil::copy_atomic_new(&path, &stage_root.join(relative))?;
+        if !is_dir {
+            super::fsutil::copy_atomic_new(&path, &stage_root.join(relative))?;
+        }
     }
     let entries = std::fs::read_dir(&stage_root)?
         .map(|entry| entry.map(|entry| entry.path()))
@@ -1374,9 +1428,9 @@ pub fn prepare_clipboard_files(
     Ok((entries, Some(staging)))
 }
 
-/// Compresses the selected regular files under `root` into a `parche <root name>` folder
-/// beside `left_root`, reusing the folder if it exists. The finished ZIP preserves paths
-/// relative to `root` and atomically replaces any previous ZIP at the same path.
+/// Compresses the selected files or folder trees under `root` into a `parche <root name>`
+/// folder beside `left_root`. The ZIP preserves paths relative to `root` and atomically
+/// replaces any previous ZIP at the same path.
 pub fn export_patch_zip(
     left_root: &Path,
     root: &Path,
@@ -1412,6 +1466,11 @@ pub fn export_patch_zip(
     let output_dir = parent.join(&name);
     name.push(".zip");
     let output = output_dir.join(name);
+    let paths = paths
+        .iter()
+        .map(std::path::absolute)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let entries = transfer_entries(&root, &paths, cancel)?;
 
     let output_dir_exists = output_dir.is_dir();
     let staging_dir = if output_dir_exists {
@@ -1423,12 +1482,14 @@ pub fn export_patch_zip(
         .prefix(".oxidemerge-patch-")
         .tempfile_in(fsutil::long_path_for(staging_dir, 32))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(temp.as_file_mut()));
-    for path in paths {
+    for (path, is_dir) in entries {
         if cancel.load(Ordering::Relaxed) {
             bail!("{}", tr("problem.canceled"));
         }
-        let path = std::path::absolute(path)?;
-        check_below(&path, &root)?;
+        // If the output directory is inside a selected folder, don't embed the previous ZIP.
+        if path == output && !paths.contains(&path) {
+            continue;
+        }
         let relative = path.strip_prefix(&root)?;
         // ZIP paths use forward slashes. A literal backslash could become a separator on extraction.
         if relative.to_str().is_none()
@@ -1437,6 +1498,10 @@ pub fn export_patch_zip(
                 .any(|part| part.as_encoded_bytes().contains(&b'\\'))
         {
             bail!("{}: invalid ZIP entry name", relative.display());
+        }
+        if is_dir {
+            zip.add_directory_from_path(relative, SimpleFileOptions::default())?;
+            continue;
         }
         let mut file = fsutil::open_regular(&path).with_context(|| path.display().to_string())?;
         let metadata = file.metadata()?;

@@ -41,12 +41,14 @@ Use it to review changes, synchronize folders and resolve merge conflicts.
   with the original version that both edited versions came from.
 - Compare folders with their subfolders, filter items
   by name, and copy items from one folder to the other.
-- Right-click one or more selected files and choose **Copy files to clipboard**, then the side
-  to copy from. Pasting in your file manager preserves their subfolder paths.
-- In a comparison of two local folders, choose **Export patch ZIP** from the selected files'
-  context menu and pick a side. The ZIP keeps the source files' relative paths and is saved
-  inside a `parche <source folder>` directory next to the left folder. Exporting again replaces
-  the previous ZIP in that directory.
+- Right-click a selection and choose **Copy files to clipboard**, then the side to copy from.
+  Pasting in your file manager preserves relative paths. Selected folders are copied in full,
+  even when files are also selected. To copy only specific files, select them without their folder.
+- In a comparison of two local folders, choose **Export patch ZIP** from the selection's context
+  menu and pick a side. As with clipboard copy, this includes the selected files and entire
+  selected folders. The ZIP keeps the source-relative paths and is
+  saved inside a `parche <source folder>` directory next to the left folder. Exporting again
+  replaces the previous ZIP in that directory.
 - Select one left-only file and one right-only file in a local folder comparison, then choose
   **Pair selected files** to compare them. Save the project to keep the pair.
 - See all changed text files of a folder comparison in one list with **All differences**.
