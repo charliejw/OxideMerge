@@ -4904,6 +4904,34 @@ fn comparison_path_field(
     field
 }
 
+/// Opens the recent paths picker for one comparison field and fills that field on selection.
+fn recent_path_button(ui: &mut egui::Ui, id: egui::Id, recent: &[String], path: &mut String) {
+    let button =
+        widgets::icon_button_enabled(ui, !recent.is_empty(), Icon::Clock, tr("label.recent"));
+    let frame = widgets::pick_frame(ui);
+    egui::Popup::from_toggle_button_response(&button)
+        .id(id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .frame(frame)
+        .show(|ui| {
+            let width =
+                1.6 * widgets::pick_width(ui, recent.iter().map(String::as_str), 320.0, 520.0);
+            let room = ui.ctx().content_rect().width() - frame.total_margin().sum().x;
+            widgets::pick_list(ui, width.min(room), |ui| {
+                widgets::pick_caption(ui, tr("label.recent"));
+                for r in recent {
+                    if widgets::pick_wrapped_row(ui, Icon::Clock, r)
+                        .on_hover_text(r.as_str())
+                        .clicked()
+                    {
+                        path.clone_from(r);
+                        ui.close();
+                    }
+                }
+            });
+        });
+}
+
 /// Options search result: the setting, and the tab it lives on.
 fn option_result_row(ui: &mut egui::Ui, icon: Icon, label: &str, tab: &str) -> egui::Response {
     let p = pal(ui);
@@ -15369,8 +15397,10 @@ impl OxideMergeApp {
         (leave_focus, open_switch)
     }
 
+    /// Shows the centered comparison launcher and quick access to recent comparisons.
     fn start_page(&mut self, ui: &mut egui::Ui) {
         let p = pal(ui);
+        let w = ui.available_width() * 0.8;
         let mut open: Option<Option<String>> = None;
         let mut submit = false;
         let mut sample = false;
@@ -15385,7 +15415,6 @@ impl OxideMergeApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                let w = 760.0_f32.min(ui.available_width() - 48.0).max(320.0);
                 ui.horizontal(|ui| {
                     ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
                     ui.vertical(|ui| {
@@ -15472,6 +15501,29 @@ impl OxideMergeApp {
                             {
                                 sample = true;
                             }
+                            let recent = &self.cfg.recent_compares;
+                            let history = widgets::bar_button(
+                                ui,
+                                !recent.is_empty(),
+                                Some(Icon::Clock),
+                                tr("label.recent"),
+                                false,
+                            )
+                            .on_hover_text(tr("menu.open_recent"));
+                            egui::Popup::from_toggle_button_response(&history)
+                                .frame(widgets::pick_frame(ui))
+                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                .show(|ui| {
+                                    widgets::pick_list(ui, 440.0, |ui| {
+                                        let width = ui.available_width();
+                                        for paths in recent {
+                                            if recent_card(ui, width, paths).clicked() {
+                                                compare = Some(paths.clone());
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                });
                         });
                         ui.add_space(16.0);
 
@@ -15745,17 +15797,22 @@ impl OxideMergeApp {
                 let three = self.start_three_way;
                 let slots: &[usize] = if three { &[0, 1, 2] } else { &[0, 2] };
                 let sides = slots.len();
-                // Side chip, gaps and the three browse buttons around the path field.
-                let field_w = ui.available_width() - 60.0 - 4.0 - 8.0 - 3.0 * 30.0 - 16.0 - 40.0;
+                let side_width = 60.0;
+                let row_spacing = 4.0;
+                let button_width = theme::icon_px(16.0) + 20.0;
+                let field_w = ui.available_width()
+                    - side_width
+                    - 2.0 * row_spacing
+                    - 4.0 * (button_width + row_spacing);
                 for (k, &s) in slots.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().item_spacing.x = row_spacing;
                         let chip = ui.allocate_ui_with_layout(
-                            vec2(60.0, 28.0),
+                            vec2(side_width, 28.0),
                             Layout::left_to_right(Align::Center),
                             |ui| widgets::side_chip(ui, k, sides),
                         );
-                        ui.add_space((60.0 - chip.response.rect.width()).max(0.0));
+                        ui.add_space((side_width - chip.response.rect.width()).max(0.0));
                         let field = comparison_path_field(
                             ui,
                             &mut self.start_paths[s],
@@ -15765,7 +15822,13 @@ impl OxideMergeApp {
                         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             go = true;
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(row_spacing);
+                        recent_path_button(
+                            ui,
+                            egui::Id::unique(("start_recent", s)),
+                            &self.cfg.recent_paths,
+                            &mut self.start_paths[s],
+                        );
                         if widgets::icon_button(ui, Icon::File, tr("btn.browse_file")).clicked() {
                             if let Some(f) = rfd::FileDialog::new().ask_file() {
                                 self.start_paths[s] = f.display().to_string();
@@ -15826,7 +15889,7 @@ impl OxideMergeApp {
         let mut keep = true;
         let mut go = false;
         let mut remote_for: Option<usize> = None;
-        let recent = self.cfg.recent_paths.clone();
+        let recent = &self.cfg.recent_paths;
         let mut filters: Vec<String> = self.cfg.recent_filters.clone();
         for f in &self.named_filters {
             filters.push(format!("{FLT_PREFIX}{}", f.name));
@@ -15865,44 +15928,12 @@ impl OxideMergeApp {
                             let field =
                                 comparison_path_field(ui, &mut d.paths[s], &self.pending_remote, w);
                             ui.add_space(4.0);
-                            let recent_id = egui::Id::unique(("open_recent", s));
-                            let r = widgets::icon_button_enabled(
+                            recent_path_button(
                                 ui,
-                                !recent.is_empty(),
-                                Icon::Clock,
-                                tr("label.recent"),
+                                egui::Id::unique(("open_recent", s)),
+                                recent,
+                                &mut d.paths[s],
                             );
-                            egui::Popup::from_toggle_button_response(&r)
-                                .id(recent_id)
-                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                                .frame(widgets::pick_frame(ui))
-                                .show(|ui| {
-                                    let width = widgets::pick_width(
-                                        ui,
-                                        recent.iter().map(String::as_str),
-                                        320.0,
-                                        520.0,
-                                    );
-                                    widgets::pick_list(ui, width, |ui| {
-                                        widgets::pick_caption(ui, tr("label.recent"));
-                                        for r in &recent {
-                                            // A long path is cut short in its row: in
-                                            // full when pointed at.
-                                            let row = widgets::pick_row(
-                                                ui,
-                                                false,
-                                                Some(Icon::Clock),
-                                                r,
-                                                false,
-                                            )
-                                            .on_hover_text(r.as_str());
-                                            if row.clicked() {
-                                                d.paths[s] = r.clone();
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                });
                             if widgets::icon_button(ui, Icon::File, tr("btn.browse_file")).clicked()
                             {
                                 if let Some(p) = rfd::FileDialog::new().ask_file() {

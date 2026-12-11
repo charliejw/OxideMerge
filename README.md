@@ -278,7 +278,16 @@ When OxideMerge starts, it shows the start page. To start a comparison, do one o
 
 - Enter or browse for the files or folders, and click **Compare**.
 - Drag the files or folders onto the window.
-- Click a recent comparison.
+- Click a recent comparison or use **Recent** on the start page to reopen one from the full history.
+
+```mermaid
+flowchart LR
+    start[Start page] --> cards[Recent cards]
+    start --> recent[Recent button]
+    recent --> history[Full history]
+    cards --> reopen[Reopen comparison]
+    history --> reopen
+```
 
 The first time, you can click **Open a sample** to try a small example.
 

@@ -2737,13 +2737,12 @@ fn pick_row_base(
     ui: &mut Ui,
     on: bool,
     icon: Option<Icon>,
+    height: f32,
     info: impl Fn(bool) -> WidgetInfo,
 ) -> (Rect, Response) {
     let p = pal(ui);
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), pick_row_height()),
-        Sense::click(),
-    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     resp.widget_info(|| info(ui.is_enabled()));
     if ui.is_rect_visible(rect) {
         let fill = if on {
@@ -2817,7 +2816,7 @@ pub fn combo_option(ui: &mut Ui, on: bool, label: &str) -> Response {
     let p = pal(ui);
     let spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 1.0;
-    let (rect, resp) = pick_row_base(ui, on, None, |enabled| {
+    let (rect, resp) = pick_row_base(ui, on, None, pick_row_height(), |enabled| {
         WidgetInfo::selected(Role::ListBoxOption, enabled, on, label)
     });
     ui.spacing_mut().item_spacing.y = spacing;
@@ -2861,6 +2860,29 @@ pub fn pick_row(ui: &mut Ui, on: bool, icon: Option<Icon>, label: &str, mono: bo
     pick_choice(ui, on, icon, label, mono, Role::CheckBox)
 }
 
+/// A pick list choice that wraps a long label and grows to show every line.
+pub fn pick_wrapped_row(ui: &mut Ui, icon: Icon, label: &str) -> Response {
+    let color = pal(ui).text;
+    let font = FontId::proportional(theme::size::control());
+    let width = (ui.available_width() - pick_gutter() - 10.0).max(24.0);
+    let galley = ui.painter().layout(label.to_owned(), font, color, width);
+    let height = pick_row_height().max(galley.size().y + 8.0);
+    let (rect, resp) = pick_row_base(ui, false, Some(icon), height, |enabled| {
+        WidgetInfo::selected(Role::CheckBox, enabled, false, label)
+    });
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(
+            egui::pos2(
+                rect.left() + pick_gutter(),
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            color,
+        );
+    }
+    resp
+}
+
 /// Mutually exclusive choice in a pick list (whitespace mode, and the like).
 pub fn pick_radio(ui: &mut Ui, on: bool, label: &str) -> Response {
     pick_choice(ui, on, None, label, false, Role::RadioButton)
@@ -2876,7 +2898,7 @@ fn pick_choice(
 ) -> Response {
     let p = pal(ui);
     let info = |enabled| WidgetInfo::selected(role, enabled, on, label);
-    let (rect, resp) = pick_row_base(ui, on, icon, info);
+    let (rect, resp) = pick_row_base(ui, on, icon, pick_row_height(), info);
     let font = if mono {
         FontId::monospace(theme::size::small())
     } else {
@@ -2892,7 +2914,7 @@ pub fn pick_switch(ui: &mut Ui, on: bool, icon: Option<Icon>, label: &str) -> Re
     let p = pal(ui);
     // Its state is the switch's, not a check mark at its left.
     let info = |enabled| WidgetInfo::selected(Role::CheckBox, enabled, on, label);
-    let (rect, resp) = pick_row_base(ui, false, icon, info);
+    let (rect, resp) = pick_row_base(ui, false, icon, pick_row_height(), info);
     pick_label(
         ui,
         rect,
@@ -2923,7 +2945,7 @@ pub fn pick_switch(ui: &mut Ui, on: bool, icon: Option<Icon>, label: &str) -> Re
 pub fn pick_action(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let p = pal(ui);
     let info = |enabled| WidgetInfo::labeled(Role::Button, enabled, label);
-    let (rect, resp) = pick_row_base(ui, false, Some(icon), info);
+    let (rect, resp) = pick_row_base(ui, false, Some(icon), pick_row_height(), info);
     pick_label(
         ui,
         rect,

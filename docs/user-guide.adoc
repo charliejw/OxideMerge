@@ -279,11 +279,12 @@ Start:: A row of common tasks. *Files / folders* and *3-way* choose a two-way or
 comparison in the form below. *Conflict* opens a file that contains conflict markers (see
 <<conflict-files>>), *SFTP / FTP* opens the server connection dialog (see <<remote-sftp>>),
 *Clipboard* compares the text on the clipboard, and *Sample* opens the sample folders described
-below.
+below. Click *Recent* in this row to reopen a comparison from the full history. The button is
+disabled when the history is empty.
 Compare files or folders:: Enter a *Left* path and a *Right* path.
-You can type or paste a path, or click the file and folder buttons next to the field. Click *3-way*
-to add a *Middle* path. Click *More options…* to open the *Select files or folders* dialog with
-these paths.
+You can type or paste a path, click the clock beside a field to pick a recent path, or click the
+file and folder buttons to browse. Click *3-way* to add a *Middle* path. Click *More options…* to
+open the *Select files or folders* dialog with these paths.
 Open conflict file:: Resolve a file that contains conflict markers. See <<conflict-files>>.
 Release summary / Compare baselines:: Compare two folders or saved reviews as two releases.
 See <<baselines>>.

@@ -751,6 +751,75 @@ fn a_recent_path_picked_in_the_open_dialog_fills_its_field_and_closes_the_list()
 }
 
 #[test]
+fn the_recent_path_picker_widens_and_wraps_long_paths() {
+    let short = "/releases/build";
+    let long = format!("/releases/{}/build-2026.12.11", "deployment/".repeat(14));
+    let mut gui = Gui::start("recent_path_width", None);
+    gui.app.cfg.recent_paths = vec![short.to_owned(), long.clone()];
+    gui.key(CMD, Key::O);
+    gui.click(tr("label.recent"));
+    let wide = gui.widget(&long).rect;
+    assert!((wide.width() - 832.0).abs() < 2.0, "{wide:?}");
+    assert!(wide.height() > gui.widget(short).rect.height());
+
+    gui.screen.x = 640.0;
+    gui.frames(4);
+    let narrow = gui.widget(&long).rect;
+    assert!(
+        narrow.left() >= 0.0 && narrow.right() <= gui.screen.x,
+        "{narrow:?}"
+    );
+    assert!(narrow.width() < wide.width());
+    assert!(narrow.height() > gui.widget(short).rect.height());
+    gui.click(&long);
+    assert!(gui.app.open_dlg.as_ref().unwrap().paths.contains(&long));
+}
+
+#[test]
+fn the_start_page_picks_recent_paths_for_each_side() {
+    let mut gui = Gui::start("start_path_history", None);
+    gui.screen.x = 640.0;
+    gui.settle();
+    let row_buttons = |gui: &Gui| -> Vec<(Pos2, bool)> {
+        gui.widgets
+            .iter()
+            .filter(|w| w.role == accesskit::Role::TextInput)
+            .map(|field| {
+                let button = gui
+                    .widgets
+                    .iter()
+                    .find(|w| {
+                        w.role == accesskit::Role::Button
+                            && named(w, tr("label.recent"))
+                            && w.rect.left() >= field.rect.right()
+                            && (w.rect.center().y - field.rect.center().y).abs() < 6.0
+                    })
+                    .expect("a history button beside each path field");
+                (button.rect.center(), button.enabled)
+            })
+            .collect()
+    };
+    let buttons = row_buttons(&gui);
+    assert_eq!(buttons.len(), 2);
+    assert!(buttons.iter().all(|(_, enabled)| !enabled));
+
+    let paths = ["/tmp/left.txt", "/tmp/base.txt", "/tmp/right.txt"];
+    gui.app.cfg.recent_paths = paths.map(str::to_owned).to_vec();
+    gui.click(tr("start.task_three_way"));
+    let buttons = row_buttons(&gui);
+    assert_eq!(buttons.len(), 3);
+    for (slot, ((at, enabled), path)) in buttons.into_iter().zip(paths).enumerate() {
+        assert!(enabled);
+        gui.click_at(at);
+        gui.click(path);
+        assert!(!egui::Popup::is_any_open(&gui.ctx));
+        assert_eq!(gui.app.start_paths[slot], path);
+        assert!(gui.app.tabs.is_empty());
+    }
+    assert_eq!(gui.app.start_paths, paths);
+}
+
+#[test]
 fn files_dropped_on_the_open_dialog_are_compared_and_merged() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -833,6 +902,68 @@ fn the_first_start_offers_a_sample_that_leaves_no_trace() {
     gui.key(CMD, Key::W);
     assert!(gui.app.tabs.is_empty());
     assert!(!root.exists(), "the sample is removed with its tab");
+}
+
+#[test]
+fn the_launcher_scales_its_path_fields_with_the_window() {
+    let mut gui = Gui::start("launcher_width", None);
+    let mut previous: Option<(f32, f32)> = None;
+    for window_width in [640.0, 1280.0, 1600.0] {
+        gui.screen.x = window_width;
+        gui.frames(4);
+        let fields: Vec<_> = gui
+            .widgets
+            .iter()
+            .filter(|w| w.role == accesskit::Role::TextInput)
+            .collect();
+        assert_eq!(fields.len(), 2);
+        let field_width = fields[0].rect.width();
+        assert_eq!(field_width, fields[1].rect.width());
+        if let Some((last_window, last_field)) = previous {
+            let expected = (window_width - last_window) * 0.8;
+            assert!((field_width - last_field - expected).abs() < 2.0);
+        }
+        previous = Some((window_width, field_width));
+    }
+}
+
+#[test]
+fn the_launcher_opens_a_comparison_from_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, &[("left.txt", "one\n"), ("right.txt", "two\n")]);
+    let mut gui = Gui::start("launcher_history", None);
+    let history_button = |gui: &Gui| {
+        let button = gui
+            .widgets
+            .iter()
+            .find(|w| w.role == accesskit::Role::Button && named(w, tr("label.recent")))
+            .expect("the comparison history button above the form");
+        (button.rect.center(), button.enabled)
+    };
+    assert!(!history_button(&gui).1);
+
+    // The history includes comparisons beyond the eight cards on the start page.
+    for n in 0..8 {
+        gui.app
+            .cfg
+            .recent_compares
+            .push(vec![format!("left-{n}"), format!("right-{n}")]);
+    }
+    gui.app.cfg.recent_compares.push(
+        ["left.txt", "right.txt"]
+            .map(|name| d.join(name).display().to_string())
+            .to_vec(),
+    );
+    gui.settle();
+    let entry = "left.txt ↔ right.txt";
+    assert!(!gui.shows(entry));
+    let (at, enabled) = history_button(&gui);
+    assert!(enabled);
+    gui.click_at(at);
+    gui.click(entry);
+    assert_eq!(gui.app.tabs.len(), 1);
+    assert_eq!(gui.text_view().panes[1].doc.lines, ["two"]);
 }
 
 #[test]
